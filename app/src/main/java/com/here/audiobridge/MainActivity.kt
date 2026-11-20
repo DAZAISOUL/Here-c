@@ -3,6 +3,9 @@ package com.here.audiobridge
 import android.Manifest
 import android.app.Activity
 import android.app.ActivityOptions
+import android.app.AlertDialog
+import android.graphics.Point
+import android.graphics.Rect
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.net.Uri
@@ -27,6 +30,7 @@ class MainActivity : Activity() {
 
     private lateinit var statusView: TextView
     private lateinit var toggle: Button
+    private lateinit var displayView: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,15 +62,21 @@ class MainActivity : Activity() {
         root.addView(toggle)
 
         root.addView(Button(this).apply {
-            text = "فتح تطبيق يوتيوب على الشاشة الخارجية"
+            text = "اختيار أي تطبيق وفتحه على الشاشة الخارجية"
+            setOnClickListener { showAppPicker() }
+        })
+        root.addView(Button(this).apply {
+            text = "فتح يوتيوب على الشاشة الخارجية"
             setOnClickListener {
                 launchOnExternal(packageManager.getLaunchIntentForPackage("com.google.android.youtube"))
             }
         })
         root.addView(Button(this).apply {
-            text = "فتح يوتيوب في المتصفح على الشاشة الخارجية"
+            text = "فتح المتصفح على الشاشة الخارجية"
             setOnClickListener {
-                launchOnExternal(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")))
+                launchOnExternal(
+                    Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
+                )
             }
         })
 
@@ -76,6 +86,13 @@ class MainActivity : Activity() {
             setPadding(0, dp(24), 0, dp(24))
         }
         root.addView(statusView)
+
+        displayView = TextView(this).apply {
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(24))
+        }
+        root.addView(displayView)
 
         root.addView(TextView(this).apply {
             text = "ملاحظات:\n" +
@@ -94,6 +111,7 @@ class MainActivity : Activity() {
         super.onResume()
         AudioBridgeService.onStatusChanged = { s -> runOnUiThread { render(s) } }
         render(AudioBridgeService.status)
+        refreshDisplayInfo()
     }
 
     override fun onPause() {
@@ -182,12 +200,49 @@ class MainActivity : Activity() {
             return
         }
         try {
-            val opts = ActivityOptions.makeBasic().setLaunchDisplayId(external.displayId)
+            val size = Point()
+            @Suppress("DEPRECATION")
+            external.getRealSize(size)
+            val opts = ActivityOptions.makeBasic()
+                .setLaunchDisplayId(external.displayId)
+                .setLaunchBounds(Rect(0, 0, size.x, size.y)) // نافذة بحجم الشاشة كاملة
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
             startActivity(intent, opts.toBundle())
             statusView.text = "فُتح على الشاشة الخارجية (${external.name})"
         } catch (e: Exception) {
             statusView.text = "رفض النظام الفتح على الشاشة الخارجية: ${e.message}"
+        }
+    }
+
+    private fun showAppPicker() {
+        val pm = packageManager
+        val apps = pm.queryIntentActivities(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
+        )
+            .filter { it.activityInfo.packageName != packageName }
+            .sortedBy { it.loadLabel(pm).toString().lowercase() }
+        val names = apps.map { it.loadLabel(pm).toString() }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("اختر تطبيقًا")
+            .setItems(names) { _, i ->
+                val ai = apps[i].activityInfo
+                launchOnExternal(
+                    Intent(Intent.ACTION_MAIN)
+                        .addCategory(Intent.CATEGORY_LAUNCHER)
+                        .setClassName(ai.packageName, ai.name)
+                )
+            }
+            .show()
+    }
+
+    private fun refreshDisplayInfo() {
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val ext = dm.displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
+        displayView.text = if (ext == null) {
+            "الشاشة الخارجية: غير ظاهرة كشاشة مستقلة (وضع نسخ أو غير موصولة)"
+        } else {
+            val m = ext.mode
+            "الشاشة الخارجية: ${m.physicalWidth}×${m.physicalHeight} @ ${m.refreshRate.toInt()}Hz"
         }
     }
 
