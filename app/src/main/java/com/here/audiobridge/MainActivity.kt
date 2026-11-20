@@ -66,6 +66,18 @@ class MainActivity : Activity() {
             setOnClickListener { showAppPicker() }
         })
         root.addView(Button(this).apply {
+            text = "لوحة اللمس للتحكم بالشاشة الخارجية"
+            setOnClickListener {
+                if (TouchpadService.instance == null) {
+                    statusView.text = "فعّل «جسر الصوت» في إعدادات إمكانية الوصول أولًا. " +
+                        "إن كان الخيار رماديًا: الإعدادات ← التطبيقات ← جسر الصوت ← ⋮ ← السماح بالإعدادات المقيدة."
+                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                } else {
+                    startActivity(Intent(this@MainActivity, TouchpadActivity::class.java))
+                }
+            }
+        })
+        root.addView(Button(this).apply {
             text = "فتح يوتيوب على الشاشة الخارجية"
             setOnClickListener {
                 launchOnExternal(packageManager.getLaunchIntentForPackage("com.google.android.youtube"))

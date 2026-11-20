@@ -1,0 +1,240 @@
+package com.here.audiobridge
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
+import android.content.Context
+import android.content.Intent
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PixelFormat
+import android.graphics.Point
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.view.Display
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import kotlin.math.abs
+
+/**
+ * خدمة إمكانية وصول تعرض مؤشرًا على الشاشة الخارجية وتنفذ النقر والتمرير عليها
+ * بناءً على حركات لوحة اللمس في TouchpadActivity.
+ */
+class TouchpadService : AccessibilityService() {
+
+    companion object {
+        @Volatile
+        var instance: TouchpadService? = null
+
+        private const val SCROLL_GAIN = 2f
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private lateinit var dm: DisplayManager
+
+    private var displayId = -1
+    private var screenW = 0
+    private var screenH = 0
+    private var cx = 0f
+    private var cy = 0f
+
+    private var cursor: CursorView? = null
+    private var cursorWm: WindowManager? = null
+    private var cursorLp: WindowManager.LayoutParams? = null
+
+    private var sx = 0f
+    private var sy = 0f
+    private var flushScheduled = false
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = refreshDisplay()
+        override fun onDisplayRemoved(displayId: Int) = refreshDisplay()
+        override fun onDisplayChanged(displayId: Int) {}
+    }
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        instance = this
+        dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        dm.registerDisplayListener(displayListener, handler)
+        refreshDisplay()
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+
+    override fun onInterrupt() {}
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        try {
+            dm.unregisterDisplayListener(displayListener)
+        } catch (_: Exception) {
+        }
+        removeCursor()
+        instance = null
+        return super.onUnbind(intent)
+    }
+
+    // ---------- الشاشة والمؤشر ----------
+
+    fun statusText(): String = when {
+        displayId < 0 -> "لا توجد شاشة خارجية مستقلة"
+        cursor == null -> "تعذّر رسم المؤشر على الشاشة الخارجية"
+        else -> "جاهز: ${screenW}×${screenH}"
+    }
+
+    fun refreshDisplay() {
+        val ext = dm.displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
+        if (ext == null) {
+            removeCursor()
+            displayId = -1
+            return
+        }
+        if (ext.displayId == displayId && cursor != null) return
+        removeCursor()
+        displayId = ext.displayId
+        val size = Point()
+        @Suppress("DEPRECATION")
+        ext.getRealSize(size)
+        screenW = size.x
+        screenH = size.y
+        cx = screenW / 2f
+        cy = screenH / 2f
+        addCursor(ext)
+    }
+
+    private fun addCursor(display: Display) {
+        try {
+            val ctx = createDisplayContext(display)
+            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val sizePx = (28 * ctx.resources.displayMetrics.density).toInt()
+            val view = CursorView(ctx)
+            val lp = WindowManager.LayoutParams(
+                sizePx, sizePx,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            )
+            lp.gravity = Gravity.TOP or Gravity.START
+            lp.x = cx.toInt()
+            lp.y = cy.toInt()
+            wm.addView(view, lp)
+            cursor = view
+            cursorWm = wm
+            cursorLp = lp
+        } catch (e: Exception) {
+            cursor = null
+        }
+    }
+
+    private fun removeCursor() {
+        val v = cursor
+        if (v != null) {
+            try {
+                cursorWm?.removeView(v)
+            } catch (_: Exception) {
+            }
+        }
+        cursor = null
+        cursorWm = null
+        cursorLp = null
+    }
+
+    // ---------- أوامر لوحة اللمس ----------
+
+    fun moveBy(dx: Float, dy: Float) {
+        if (displayId < 0) return
+        cx = (cx + dx).coerceIn(0f, (screenW - 1).toFloat())
+        cy = (cy + dy).coerceIn(0f, (screenH - 1).toFloat())
+        val v = cursor ?: return
+        val lp = cursorLp ?: return
+        lp.x = cx.toInt()
+        lp.y = cy.toInt()
+        try {
+            cursorWm?.updateViewLayout(v, lp)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun click() {
+        if (displayId < 0) return
+        val p = Path().apply { moveTo(cx, cy) }
+        dispatch(p, 50)
+    }
+
+    fun longPress() {
+        if (displayId < 0) return
+        val p = Path().apply { moveTo(cx, cy) }
+        dispatch(p, 700)
+    }
+
+    fun scrollBy(dx: Float, dy: Float) {
+        if (displayId < 0) return
+        sx += dx * SCROLL_GAIN
+        sy += dy * SCROLL_GAIN
+        if (!flushScheduled) {
+            flushScheduled = true
+            handler.postDelayed({ flushScroll() }, 100)
+        }
+    }
+
+    fun flushScroll() {
+        flushScheduled = false
+        val dx = sx
+        val dy = sy
+        sx = 0f
+        sy = 0f
+        if (displayId < 0 || (abs(dx) < 4f && abs(dy) < 4f)) return
+        val ex = (cx + dx).coerceIn(0f, (screenW - 1).toFloat())
+        val ey = (cy + dy).coerceIn(0f, (screenH - 1).toFloat())
+        if (ex == cx && ey == cy) return
+        val p = Path().apply {
+            moveTo(cx, cy)
+            lineTo(ex, ey)
+        }
+        dispatch(p, 120)
+    }
+
+    private fun dispatch(path: Path, durationMs: Long) {
+        val b = GestureDescription.Builder()
+        if (Build.VERSION.SDK_INT >= 32 && displayId >= 0) {
+            b.setDisplayId(displayId)
+        }
+        b.addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+        dispatchGesture(b.build(), null, null)
+    }
+}
+
+private class CursorView(ctx: Context) : View(ctx) {
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        style = Paint.Style.FILL
+    }
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.BLACK
+        style = Paint.Style.STROKE
+        strokeWidth = 3f
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val s = width.toFloat()
+        val p = Path().apply {
+            moveTo(0f, 0f)
+            lineTo(0f, s * 0.8f)
+            lineTo(s * 0.22f, s * 0.62f)
+            lineTo(s * 0.4f, s)
+            lineTo(s * 0.55f, s * 0.92f)
+            lineTo(s * 0.38f, s * 0.56f)
+            lineTo(s * 0.65f, s * 0.56f)
+            close()
+        }
+        canvas.drawPath(p, fill)
+        canvas.drawPath(p, stroke)
+    }
+}

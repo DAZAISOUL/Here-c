@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">جسر الصوت</string>
+    <string name="a11y_description">يسمح للوحة اللمس في التطبيق بتحريك مؤشر على الشاشة الخارجية وتنفيذ النقر والتمرير عليها. لا يقرأ أي محتوى من الشاشة.</string>
 </resources>

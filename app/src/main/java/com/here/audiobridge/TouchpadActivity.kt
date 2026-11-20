@@ -1,0 +1,166 @@
+package com.here.audiobridge
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import kotlin.math.hypot
+import kotlin.math.max
+
+class TouchpadActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        setContentView(TouchpadView(this))
+    }
+
+    override fun onResume() {
+        super.onResume()
+        TouchpadService.instance?.refreshDisplay()
+    }
+}
+
+/**
+ * سطح لمس: إصبع واحد = تحريك المؤشر، نقرة = نقر، ضغط مطوّل = نقر مطوّل،
+ * إصبعان = تمرير.
+ */
+private class TouchpadView(ctx: Context) : View(ctx) {
+
+    private companion object {
+        const val SENSITIVITY = 2.5f
+        const val LONG_PRESS_MS = 500L
+        const val TAP_MS = 300L
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
+
+    private var startX = 0f
+    private var startY = 0f
+    private var lastX = 0f
+    private var lastY = 0f
+    private var downTime = 0L
+    private var moved = false
+    private var maxPointers = 0
+    private var longPressFired = false
+
+    private val longPress = Runnable {
+        if (!moved && maxPointers == 1) {
+            longPressFired = true
+            TouchpadService.instance?.longPress()
+        }
+    }
+
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.LTGRAY
+        textAlign = Paint.Align.CENTER
+        textSize = 17f * ctx.resources.displayMetrics.scaledDensity
+    }
+
+    init {
+        setBackgroundColor(0xFF202124.toInt())
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val svc = TouchpadService.instance
+        val lines = listOf(
+            "لوحة اللمس",
+            if (svc == null) "الخدمة غير مفعّلة في إمكانية الوصول" else svc.statusText(),
+            "إصبع واحد: تحريك المؤشر",
+            "نقرة: نقر  •  ضغط مطوّل: نقر مطوّل",
+            "إصبعان: تمرير",
+            "للخروج اضغط زر الرجوع"
+        )
+        var y = height / 2f - (lines.size / 2f) * text.textSize * 1.6f
+        for (l in lines) {
+            canvas.drawText(l, width / 2f, y, text)
+            y += text.textSize * 1.6f
+        }
+    }
+
+    private fun centroid(e: MotionEvent, skipIndex: Int = -1): Pair<Float, Float> {
+        var sx = 0f
+        var sy = 0f
+        var n = 0
+        for (i in 0 until e.pointerCount) {
+            if (i == skipIndex) continue
+            sx += e.getX(i)
+            sy += e.getY(i)
+            n++
+        }
+        return if (n == 0) Pair(e.x, e.y) else Pair(sx / n, sy / n)
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val svc = TouchpadService.instance
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downTime = e.eventTime
+                moved = false
+                longPressFired = false
+                maxPointers = 1
+                startX = e.x
+                startY = e.y
+                lastX = e.x
+                lastY = e.y
+                handler.postDelayed(longPress, LONG_PRESS_MS)
+                invalidate()
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                maxPointers = max(maxPointers, e.pointerCount)
+                handler.removeCallbacks(longPress)
+                val (x, y) = centroid(e)
+                lastX = x
+                lastY = y
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val (x, y) = centroid(e)
+                if (!moved && hypot(x - startX, y - startY) > slop) {
+                    moved = true
+                    handler.removeCallbacks(longPress)
+                }
+                if (moved || e.pointerCount >= 2) {
+                    val dx = x - lastX
+                    val dy = y - lastY
+                    if (e.pointerCount >= 2) {
+                        svc?.scrollBy(dx, dy)
+                    } else {
+                        svc?.moveBy(dx * SENSITIVITY, dy * SENSITIVITY)
+                    }
+                }
+                lastX = x
+                lastY = y
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                val (x, y) = centroid(e, e.actionIndex)
+                lastX = x
+                lastY = y
+            }
+
+            MotionEvent.ACTION_UP -> {
+                handler.removeCallbacks(longPress)
+                if (!moved && maxPointers == 1 && !longPressFired &&
+                    e.eventTime - downTime < TAP_MS
+                ) {
+                    svc?.click()
+                }
+                svc?.flushScroll()
+            }
+
+            MotionEvent.ACTION_CANCEL -> handler.removeCallbacks(longPress)
+        }
+        return true
+    }
+}
