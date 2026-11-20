@@ -201,50 +201,11 @@ class MainActivity : Activity() {
 
     /** يفتح النشاط على الشاشة الخارجية إن ظهرت كشاشة مستقلة (وضع التمديد/سطح المكتب). */
     private fun launchOnExternal(intent: Intent?) {
-        if (intent == null) {
-            statusView.text = "التطبيق غير مثبّت"
-            return
-        }
-        val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val external = dm.displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
-        if (external == null) {
-            statusView.text = "لا توجد شاشة خارجية مستقلة. الشاشة في وضع النسخ، فعّل وضع سطح المكتب أولًا."
-            return
-        }
-        try {
-            val size = Point()
-            @Suppress("DEPRECATION")
-            external.getRealSize(size)
-            val opts = ActivityOptions.makeBasic()
-                .setLaunchDisplayId(external.displayId)
-                .setLaunchBounds(Rect(0, 0, size.x, size.y)) // نافذة بحجم الشاشة كاملة
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-            startActivity(intent, opts.toBundle())
-            statusView.text = "فُتح على الشاشة الخارجية (${external.name})"
-        } catch (e: Exception) {
-            statusView.text = "رفض النظام الفتح على الشاشة الخارجية: ${e.message}"
-        }
+        statusView.text = ExternalLauncher.launch(this, intent)
     }
 
     private fun showAppPicker() {
-        val pm = packageManager
-        val apps = pm.queryIntentActivities(
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0
-        )
-            .filter { it.activityInfo.packageName != packageName }
-            .sortedBy { it.loadLabel(pm).toString().lowercase() }
-        val names = apps.map { it.loadLabel(pm).toString() }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("اختر تطبيقًا")
-            .setItems(names) { _, i ->
-                val ai = apps[i].activityInfo
-                launchOnExternal(
-                    Intent(Intent.ACTION_MAIN)
-                        .addCategory(Intent.CATEGORY_LAUNCHER)
-                        .setClassName(ai.packageName, ai.name)
-                )
-            }
-            .show()
+        ExternalLauncher.showPicker(this) { statusView.text = it }
     }
 
     private fun refreshDisplayInfo() {

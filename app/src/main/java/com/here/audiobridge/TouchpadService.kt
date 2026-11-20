@@ -201,6 +201,88 @@ class TouchpadService : AccessibilityService() {
         dispatch(p, 120)
     }
 
+    // ---------- السحب (تحريك النوافذ وتغيير حجمها) ----------
+
+    private var dragStroke: GestureDescription.StrokeDescription? = null
+    private var dragActive = false
+    private var dragEnding = false
+    private var dragBusy = false
+    private var dragLastX = 0f
+    private var dragLastY = 0f
+
+    fun dragStart() {
+        if (displayId < 0 || dragActive) return
+        dragActive = true
+        dragEnding = false
+        dragBusy = false
+        dragLastX = cx
+        dragLastY = cy
+        val s = GestureDescription.StrokeDescription(Path().apply { moveTo(cx, cy) }, 0, 20, true)
+        dragStroke = s
+        sendDrag(s)
+    }
+
+    fun dragMove(dx: Float, dy: Float) {
+        if (!dragActive) return
+        moveBy(dx, dy)
+        pumpDrag()
+    }
+
+    fun dragEnd() {
+        if (!dragActive) return
+        dragEnding = true
+        pumpDrag()
+    }
+
+    private fun pumpDrag() {
+        if (!dragActive || dragBusy) return
+        val prev = dragStroke ?: return
+        val tx = cx
+        val ty = cy
+        val moved = tx != dragLastX || ty != dragLastY
+        if (!dragEnding && !moved) return
+        val p = Path().apply {
+            moveTo(dragLastX, dragLastY)
+            if (moved) lineTo(tx, ty)
+        }
+        val next = prev.continueStroke(p, 0, 30, !dragEnding)
+        dragLastX = tx
+        dragLastY = ty
+        if (dragEnding) {
+            dragActive = false
+            dragStroke = null
+        } else {
+            dragStroke = next
+        }
+        sendDrag(next)
+    }
+
+    private fun sendDrag(stroke: GestureDescription.StrokeDescription) {
+        dragBusy = true
+        val b = GestureDescription.Builder()
+        if (Build.VERSION.SDK_INT >= 32 && displayId >= 0) {
+            b.setDisplayId(displayId)
+        }
+        b.addStroke(stroke)
+        val ok = dispatchGesture(b.build(), object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                dragBusy = false
+                pumpDrag()
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                dragBusy = false
+                dragActive = false
+                dragStroke = null
+            }
+        }, handler)
+        if (!ok) {
+            dragBusy = false
+            dragActive = false
+            dragStroke = null
+        }
+    }
+
     private fun dispatch(path: Path, durationMs: Long) {
         val b = GestureDescription.Builder()
         if (Build.VERSION.SDK_INT >= 32 && displayId >= 0) {
