@@ -2,7 +2,11 @@ package com.here.audiobridge
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityOptions
 import android.content.Context
+import android.hardware.display.DisplayManager
+import android.net.Uri
+import android.view.Display
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionManager
@@ -52,6 +56,19 @@ class MainActivity : Activity() {
             setOnClickListener { onToggle() }
         }
         root.addView(toggle)
+
+        root.addView(Button(this).apply {
+            text = "فتح تطبيق يوتيوب على الشاشة الخارجية"
+            setOnClickListener {
+                launchOnExternal(packageManager.getLaunchIntentForPackage("com.google.android.youtube"))
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "فتح يوتيوب في المتصفح على الشاشة الخارجية"
+            setOnClickListener {
+                launchOnExternal(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com")))
+            }
+        })
 
         statusView = TextView(this).apply {
             textSize = 16f
@@ -149,6 +166,28 @@ class MainActivity : Activity() {
             statusView.text = "جارٍ التشغيل…"
         } else {
             statusView.text = "لم تمنح إذن الالتقاط"
+        }
+    }
+
+    /** يفتح النشاط على الشاشة الخارجية إن ظهرت كشاشة مستقلة (وضع التمديد/سطح المكتب). */
+    private fun launchOnExternal(intent: Intent?) {
+        if (intent == null) {
+            statusView.text = "التطبيق غير مثبّت"
+            return
+        }
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val external = dm.displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
+        if (external == null) {
+            statusView.text = "لا توجد شاشة خارجية مستقلة. الشاشة في وضع النسخ، فعّل وضع سطح المكتب أولًا."
+            return
+        }
+        try {
+            val opts = ActivityOptions.makeBasic().setLaunchDisplayId(external.displayId)
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            startActivity(intent, opts.toBundle())
+            statusView.text = "فُتح على الشاشة الخارجية (${external.name})"
+        } catch (e: Exception) {
+            statusView.text = "رفض النظام الفتح على الشاشة الخارجية: ${e.message}"
         }
     }
 
