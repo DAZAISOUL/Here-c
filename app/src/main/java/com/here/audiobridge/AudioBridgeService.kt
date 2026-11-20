@@ -1,0 +1,309 @@
+package com.here.audiobridge
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.projection.MediaProjection
+import android.media.projection.MediaProjectionManager
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.Process
+import kotlin.math.max
+
+/**
+ * يلتقط صوت التطبيقات الأخرى (AudioPlaybackCapture) ويعيد تشغيله
+ * عبر AudioTrack موجَّه إلى سماعة التابلت المدمجة.
+ * الصوت الأصلي يذهب إلى HDMI ويضيع في الشاشة، فلا يحدث صدى.
+ */
+class AudioBridgeService : Service() {
+
+    companion object {
+        const val ACTION_START = "com.here.audiobridge.START"
+        const val ACTION_STOP = "com.here.audiobridge.STOP"
+        const val EXTRA_RESULT_CODE = "result_code"
+        const val EXTRA_DATA = "data"
+
+        private const val CHANNEL_ID = "bridge"
+        private const val NOTIFICATION_ID = 1
+        private const val SAMPLE_RATE = 48000
+
+        @Volatile
+        var running = false
+            private set
+
+        @Volatile
+        var status: String = "متوقف"
+            private set
+
+        @Volatile
+        var onStatusChanged: ((String) -> Unit)? = null
+
+        private fun publish(text: String) {
+            status = text
+            onStatusChanged?.invoke(text)
+        }
+    }
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var audioManager: AudioManager
+
+    private var projection: MediaProjection? = null
+    private var record: AudioRecord? = null
+    private var track: AudioTrack? = null
+    private var worker: Thread? = null
+
+    @Volatile
+    private var active = false
+
+    private val projectionCallback = object : MediaProjection.Callback() {
+        override fun onStop() {
+            mainHandler.post { shutdown("أوقف النظام الالتقاط") }
+        }
+    }
+
+    private val routingListener = AudioTrack.OnRoutingChangedListener { t ->
+        val routed = t.routedDevice
+        val speaker = findSpeaker()
+        if (routed != null && speaker != null && routed.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+            // النظام وجّه الصوت إلى جهاز آخر، نعيد طلب السماعة المدمجة
+            t.setPreferredDevice(speaker)
+        }
+        updateStatus()
+    }
+
+    private val deviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) = reapplyRoute()
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) = reapplyRoute()
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                shutdown("متوقف")
+                return START_NOT_STICKY
+            }
+
+            ACTION_START -> {
+                startForegroundCompat()
+                val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                @Suppress("DEPRECATION")
+                val data = intent.getParcelableExtra<Intent>(EXTRA_DATA)
+                if (data == null || active) {
+                    if (data == null) shutdown("لم يصل إذن التقاط الصوت")
+                    return START_NOT_STICKY
+                }
+                try {
+                    startBridge(code, data)
+                } catch (e: Exception) {
+                    shutdown("فشل التشغيل: ${e.message}")
+                }
+            }
+        }
+        return START_NOT_STICKY
+    }
+
+    private fun startBridge(resultCode: Int, data: Intent) {
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        val mp = mpm.getMediaProjection(resultCode, data)
+            ?: throw IllegalStateException("تعذّر الحصول على MediaProjection")
+        mp.registerCallback(projectionCallback, mainHandler) // مطلوب من Android 14
+        projection = mp
+
+        val config = AudioPlaybackCaptureConfiguration.Builder(mp)
+            .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+            .addMatchingUsage(AudioAttributes.USAGE_GAME)
+            .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+            .excludeUid(Process.myUid()) // لا نلتقط صوتنا نحن
+            .build()
+
+        val inMask = AudioFormat.CHANNEL_IN_STEREO
+        val outMask = AudioFormat.CHANNEL_OUT_STEREO
+        val enc = AudioFormat.ENCODING_PCM_16BIT
+
+        val minIn = AudioRecord.getMinBufferSize(SAMPLE_RATE, inMask, enc)
+        val minOut = AudioTrack.getMinBufferSize(SAMPLE_RATE, outMask, enc)
+        val chunk = max(minIn, 4096)
+
+        @Suppress("MissingPermission") // RECORD_AUDIO يُطلب في MainActivity قبل البدء
+        val rec = AudioRecord.Builder()
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(enc)
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(inMask)
+                    .build()
+            )
+            .setBufferSizeInBytes(chunk * 2)
+            .setAudioPlaybackCaptureConfig(config)
+            .build()
+
+        val trk = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(enc)
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(outMask)
+                    .build()
+            )
+            .setBufferSizeInBytes(max(minOut, chunk) * 2)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+            .build()
+
+        findSpeaker()?.let { trk.setPreferredDevice(it) }
+        trk.addOnRoutingChangedListener(routingListener, mainHandler)
+        audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
+
+        record = rec
+        track = trk
+        active = true
+        running = true
+
+        rec.startRecording()
+        trk.play()
+        updateStatus()
+
+        worker = Thread({
+            val buffer = ByteArray(chunk)
+            while (active) {
+                val n = rec.read(buffer, 0, buffer.size)
+                if (n > 0) {
+                    trk.write(buffer, 0, n)
+                } else if (n < 0) {
+                    mainHandler.post { shutdown("انقطع الالتقاط (خطأ $n)") }
+                    break
+                }
+            }
+        }, "audio-bridge").also { it.start() }
+    }
+
+    private fun findSpeaker(): AudioDeviceInfo? =
+        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+
+    private fun reapplyRoute() {
+        val t = track ?: return
+        findSpeaker()?.let { t.setPreferredDevice(it) }
+        updateStatus()
+    }
+
+    private fun updateStatus() {
+        val t = track ?: return
+        val where = describe(t.routedDevice)
+        publish("يعمل. الصوت الآن يخرج من: $where")
+        updateNotification("الصوت يخرج من: $where")
+    }
+
+    private fun describe(d: AudioDeviceInfo?): String = when (d?.type) {
+        null -> "غير معروف بعد"
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "سماعة التابلت ✔"
+        AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI ✘ (النظام تجاهل الطلب)"
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB"
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "سماعة سلكية"
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "بلوتوث"
+        else -> "جهاز آخر (نوع ${d.type})"
+    }
+
+    private fun shutdown(finalStatus: String) {
+        active = false
+        running = false
+        try {
+            worker?.join(500)
+        } catch (_: InterruptedException) {
+        }
+        worker = null
+
+        try { audioManager.unregisterAudioDeviceCallback(deviceCallback) } catch (_: Exception) {}
+        track?.let {
+            try { it.removeOnRoutingChangedListener(routingListener) } catch (_: Exception) {}
+            try { it.stop() } catch (_: Exception) {}
+            it.release()
+        }
+        track = null
+        record?.let {
+            try { it.stop() } catch (_: Exception) {}
+            it.release()
+        }
+        record = null
+        projection?.let {
+            try { it.unregisterCallback(projectionCallback) } catch (_: Exception) {}
+            try { it.stop() } catch (_: Exception) {}
+        }
+        projection = null
+
+        publish(finalStatus)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        if (active) shutdown("متوقف")
+        super.onDestroy()
+    }
+
+    // ---------- الإشعار ----------
+
+    private fun buildNotification(text: String): Notification {
+        val stop = PendingIntent.getService(
+            this, 0,
+            Intent(this, AudioBridgeService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        val open = PendingIntent.getActivity(
+            this, 1, Intent(this, MainActivity::class.java),
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_silent_mode_off)
+            .setContentTitle("جسر الصوت")
+            .setContentText(text)
+            .setContentIntent(open)
+            .setOngoing(true)
+            .addAction(Notification.Action.Builder(null, "إيقاف", stop).build())
+            .build()
+    }
+
+    private fun startForegroundCompat() {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "جسر الصوت", NotificationManager.IMPORTANCE_LOW)
+        )
+        startForeground(
+            NOTIFICATION_ID,
+            buildNotification("جارٍ التشغيل…"),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        )
+    }
+
+    private fun updateNotification(text: String) {
+        getSystemService(NotificationManager::class.java)
+            .notify(NOTIFICATION_ID, buildNotification(text))
+    }
+}

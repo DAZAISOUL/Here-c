@@ -1,0 +1,156 @@
+package com.here.audiobridge
+
+import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+
+class MainActivity : Activity() {
+
+    private companion object {
+        const val REQ_PERMISSIONS = 10
+        const val REQ_PROJECTION = 11
+    }
+
+    private lateinit var statusView: TextView
+    private lateinit var toggle: Button
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        val pad = dp(20)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad * 2, pad, pad)
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+
+        root.addView(TextView(this).apply {
+            text = "جسر الصوت"
+            textSize = 28f
+            gravity = Gravity.CENTER
+        })
+
+        root.addView(TextView(this).apply {
+            text = "يحوّل صوت التطبيقات إلى سماعات التابلت بينما الصورة على الشاشة الخارجية."
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(24))
+        })
+
+        toggle = Button(this).apply {
+            textSize = 18f
+            setOnClickListener { onToggle() }
+        }
+        root.addView(toggle)
+
+        statusView = TextView(this).apply {
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(24), 0, dp(24))
+        }
+        root.addView(statusView)
+
+        root.addView(TextView(this).apply {
+            text = "ملاحظات:\n" +
+                "• وصّل الشاشة أولًا ثم شغّل الجسر.\n" +
+                "• ارفع مستوى صوت الوسائط من أزرار الجهاز.\n" +
+                "• بعض التطبيقات المحمية لا تسمح بالتقاط صوتها.\n" +
+                "• لتفادي إيقاف HyperOS للخدمة: الإعدادات ← التطبيقات ← جسر الصوت ← " +
+                "توفير البطارية ← بدون قيود."
+            textSize = 13f
+        })
+
+        setContentView(ScrollView(this).apply { addView(root) })
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AudioBridgeService.onStatusChanged = { s -> runOnUiThread { render(s) } }
+        render(AudioBridgeService.status)
+    }
+
+    override fun onPause() {
+        AudioBridgeService.onStatusChanged = null
+        super.onPause()
+    }
+
+    private fun render(status: String) {
+        statusView.text = status
+        toggle.text = if (AudioBridgeService.running) "إيقاف" else "تشغيل"
+    }
+
+    private fun onToggle() {
+        if (AudioBridgeService.running) {
+            startService(
+                Intent(this, AudioBridgeService::class.java)
+                    .setAction(AudioBridgeService.ACTION_STOP)
+            )
+        } else {
+            requestPermissionsThenProjection()
+        }
+    }
+
+    private fun requestPermissionsThenProjection() {
+        val needed = mutableListOf<String>()
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed += Manifest.permission.RECORD_AUDIO
+        }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            needed += Manifest.permission.POST_NOTIFICATIONS
+        }
+        if (needed.isEmpty()) {
+            askProjection()
+        } else {
+            requestPermissions(needed.toTypedArray(), REQ_PERMISSIONS)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onRequestPermissionsResult(
+        requestCode: Int, permissions: Array<out String>, grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_PERMISSIONS) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            askProjection()
+        } else {
+            statusView.text = "إذن تسجيل الصوت ضروري لالتقاط صوت التطبيقات"
+        }
+    }
+
+    private fun askProjection() {
+        val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+        @Suppress("DEPRECATION")
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_PROJECTION)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_PROJECTION) return
+        if (resultCode == RESULT_OK && data != null) {
+            val i = Intent(this, AudioBridgeService::class.java)
+                .setAction(AudioBridgeService.ACTION_START)
+                .putExtra(AudioBridgeService.EXTRA_RESULT_CODE, resultCode)
+                .putExtra(AudioBridgeService.EXTRA_DATA, data)
+            startForegroundService(i)
+            statusView.text = "جارٍ التشغيل…"
+        } else {
+            statusView.text = "لم تمنح إذن الالتقاط"
+        }
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+}
