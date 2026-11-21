@@ -56,6 +56,30 @@ class AudioBridgeService : Service() {
             status = text
             onStatusChanged?.invoke(text)
         }
+
+        // ---- تضخيم الصوت ----
+        // مستوى الصوت في أندرويد يُحفظ لكل جهاز إخراج على حدة، فأزرار الجهاز تضبط HDMI
+        // لا السماعة. لذلك نضخّم العينات برمجيًا بغض النظر عن مستوى النظام.
+        const val MIN_GAIN = 0.5f
+        const val MAX_GAIN = 6.0f
+        private const val PREFS = "audiobridge"
+        private const val KEY_GAIN = "gain"
+
+        @Volatile
+        var gain = 2.0f
+            private set
+
+        fun loadGain(ctx: Context): Float {
+            gain = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .getFloat(KEY_GAIN, 2.0f).coerceIn(MIN_GAIN, MAX_GAIN)
+            return gain
+        }
+
+        fun setGain(ctx: Context, v: Float) {
+            gain = v.coerceIn(MIN_GAIN, MAX_GAIN)
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putFloat(KEY_GAIN, gain).apply()
+        }
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -93,6 +117,7 @@ class AudioBridgeService : Service() {
     override fun onCreate() {
         super.onCreate()
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        loadGain(this)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -195,6 +220,17 @@ class AudioBridgeService : Service() {
             while (active) {
                 val n = rec.read(buffer, 0, buffer.size)
                 if (n > 0) {
+                    val g = gain
+                    if (g != 1.0f) {
+                        var i = 0
+                        while (i + 1 < n) {
+                            val s = (buffer[i + 1].toInt() shl 8) or (buffer[i].toInt() and 0xFF)
+                            val v = (s * g).toInt().coerceIn(-32768, 32767)
+                            buffer[i] = v.toByte()
+                            buffer[i + 1] = (v shr 8).toByte()
+                            i += 2
+                        }
+                    }
                     trk.write(buffer, 0, n)
                 } else if (n < 0) {
                     mainHandler.post { shutdown("انقطع الالتقاط (خطأ $n)") }

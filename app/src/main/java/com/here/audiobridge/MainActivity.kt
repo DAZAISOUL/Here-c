@@ -19,6 +19,7 @@ import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.SeekBar
 import android.widget.TextView
 
 class MainActivity : Activity() {
@@ -60,6 +61,28 @@ class MainActivity : Activity() {
             setOnClickListener { onToggle() }
         }
         root.addView(toggle)
+
+        val gainLabel = TextView(this).apply {
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, 0)
+        }
+        val gainBar = SeekBar(this).apply {
+            max = ((AudioBridgeService.MAX_GAIN - 0.5f) * 100).toInt() // التضخيم = (التقدم + 50) / 100
+            progress = (AudioBridgeService.loadGain(this@MainActivity) * 100).toInt() - 50
+            gainLabel.text = "تضخيم الصوت: ${(progress + 50)}%"
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, fromUser: Boolean) {
+                    gainLabel.text = "تضخيم الصوت: ${p + 50}%"
+                    if (fromUser) AudioBridgeService.setGain(this@MainActivity, (p + 50) / 100f)
+                }
+
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        }
+        root.addView(gainLabel)
+        root.addView(gainBar)
 
         root.addView(Button(this).apply {
             text = "اختيار أي تطبيق وفتحه على الشاشة الخارجية"

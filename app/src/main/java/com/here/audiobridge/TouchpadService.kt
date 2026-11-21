@@ -4,7 +4,9 @@ import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.hardware.HardwareBuffer
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
@@ -148,10 +150,63 @@ class TouchpadService : AccessibilityService() {
 
     // ---------- أوامر لوحة اللمس ----------
 
-    fun moveBy(dx: Float, dy: Float) {
+    fun moveBy(dx: Float, dy: Float) = moveTo(cx + dx, cy + dy)
+
+    /** حجم الشاشة الخارجية بالبكسل، أو null إن لم توجد. */
+    fun externalSize(): Pair<Int, Int>? = if (displayId < 0) null else Pair(screenW, screenH)
+
+    // ---------- لمس مباشر: إحداثيات مطلقة على الشاشة الخارجية ----------
+
+    fun touchDown(x: Float, y: Float) {
         if (displayId < 0) return
-        cx = (cx + dx).coerceIn(0f, (screenW - 1).toFloat())
-        cy = (cy + dy).coerceIn(0f, (screenH - 1).toFloat())
+        moveTo(x, y)
+        dragStart()
+    }
+
+    fun touchMove(x: Float, y: Float) {
+        if (!dragActive) return
+        moveTo(x, y)
+        pumpDrag()
+    }
+
+    fun touchUp() = dragEnd()
+
+    /** يلتقط لقطة من الشاشة الخارجية. يتطلب Android 11 أو أحدث. */
+    fun captureExternal(onFrame: (Frame?, String?) -> Unit) {
+        if (displayId < 0) {
+            onFrame(null, "لا توجد شاشة خارجية مستقلة")
+            return
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            onFrame(null, "المعاينة تتطلب Android 11 أو أحدث")
+            return
+        }
+        try {
+            takeScreenshot(displayId, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(screenshot: ScreenshotResult) {
+                    val hb = screenshot.hardwareBuffer
+                    val bmp = Bitmap.wrapHardwareBuffer(hb, screenshot.colorSpace)
+                    if (bmp == null) {
+                        hb.close()
+                        onFrame(null, "تعذّر قراءة اللقطة")
+                    } else {
+                        onFrame(Frame(bmp, hb), null)
+                    }
+                }
+
+                override fun onFailure(errorCode: Int) {
+                    onFrame(null, "فشل التقاط الشاشة (رمز $errorCode)")
+                }
+            })
+        } catch (e: Exception) {
+            onFrame(null, "رفض النظام الالتقاط: ${e.message}")
+        }
+    }
+
+    fun moveTo(x: Float, y: Float) {
+        if (displayId < 0) return
+        cx = x.coerceIn(0f, (screenW - 1).toFloat())
+        cy = y.coerceIn(0f, (screenH - 1).toFloat())
         val v = cursor ?: return
         val lp = cursorLp ?: return
         lp.x = cx.toInt()
@@ -290,6 +345,14 @@ class TouchpadService : AccessibilityService() {
         }
         b.addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
         dispatchGesture(b.build(), null, null)
+    }
+}
+
+/** لقطة من الشاشة الخارجية. يجب استدعاء release() عند الانتهاء منها. */
+class Frame(val bitmap: Bitmap, private val buffer: HardwareBuffer) {
+    fun release() {
+        try { bitmap.recycle() } catch (_: Exception) {}
+        try { buffer.close() } catch (_: Exception) {}
     }
 }
 

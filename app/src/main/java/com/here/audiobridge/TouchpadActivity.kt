@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RectF
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -16,12 +17,46 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.Toast
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 class TouchpadActivity : Activity() {
 
     private lateinit var pad: TouchpadView
+    private lateinit var dragButton: Button
+    private lateinit var modeButton: Button
+    private val handler = Handler(Looper.getMainLooper())
+    private var resumed = false
+    private var failures = 0
+
+    private val captureLoop = object : Runnable {
+        override fun run() {
+            if (!resumed) return
+            val svc = TouchpadService.instance
+            if (svc == null || !pad.directMode) {
+                handler.postDelayed(this, 500)
+                return
+            }
+            svc.captureExternal { frame, error ->
+                if (!resumed) {
+                    frame?.release()
+                    return@captureExternal
+                }
+                if (frame != null) {
+                    failures = 0
+                    pad.setFrame(frame)
+                } else {
+                    failures++
+                    pad.error = error ?: ""
+                    if (failures >= 5) pad.setFrame(null)
+                    pad.invalidate()
+                }
+                handler.postDelayed(this, 350) // الحد الأدنى بين لقطتين في النظام ~333ms
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,53 +69,94 @@ class TouchpadActivity : Activity() {
         pad = TouchpadView(this)
         root.addView(pad, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun addButton(label: String, onClick: (Button) -> Unit) {
-            bar.addView(
-                Button(this).apply {
-                    text = label
-                    setOnClickListener { onClick(this) }
-                },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            )
-        }
-
-        addButton("رجوع") {
-            TouchpadService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-        }
-        addButton("الرئيسية") {
-            TouchpadService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
-        }
-        addButton("الأخيرة") {
-            TouchpadService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
-        }
-        addButton("فتح تطبيق") {
-            ExternalLauncher.showPicker(this) { msg ->
-                pad.message = msg
-                pad.invalidate()
+        fun row(vararg items: Pair<String, (Button) -> Unit>): LinearLayout {
+            // ملاحظة: الدالة المحلية act() معرّفة بعد هذه الدالة وتُستخدم بعدها فقط
+            val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((label, action) in items) {
+                r.addView(
+                    Button(this).apply {
+                        text = label
+                        textSize = 13f
+                        setOnClickListener { action(this) }
+                    },
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                )
             }
+            return r
         }
-        addButton("السحب: إيقاف") { b ->
-            pad.dragMode = !pad.dragMode
-            b.text = if (pad.dragMode) "السحب: تشغيل" else "السحب: إيقاف"
-            pad.invalidate()
-        }
-        root.addView(bar)
 
+        fun act(label: String, f: (Button) -> Unit): Pair<String, (Button) -> Unit> = Pair(label, f)
+
+        val row1 = row(
+            act("رجوع") {
+                TouchpadService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+            },
+            act("الرئيسية") {
+                TouchpadService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+            },
+            act("الأخيرة") {
+                TouchpadService.instance?.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
+            },
+            act("فتح تطبيق") {
+                ExternalLauncher.showPicker(this) { msg ->
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
+
+        val row2 = row(
+            act("الوضع: لمس مباشر") { b ->
+                pad.directMode = !pad.directMode
+                b.text = if (pad.directMode) "الوضع: لمس مباشر" else "الوضع: ماوس"
+                dragButton.visibility = if (pad.directMode) View.GONE else View.VISIBLE
+                pad.invalidate()
+            },
+            act("السحب: إيقاف") { b ->
+                pad.dragMode = !pad.dragMode
+                b.text = if (pad.dragMode) "السحب: تشغيل" else "السحب: إيقاف"
+                pad.invalidate()
+            },
+            act("الصوت −") { changeGain(-0.5f) },
+            act("الصوت +") { changeGain(+0.5f) }
+        )
+        modeButton = row2.getChildAt(0) as Button
+        dragButton = row2.getChildAt(1) as Button
+        dragButton.visibility = View.GONE // السحب خاص بوضع الماوس
+
+        root.addView(row1)
+        root.addView(row2)
         setContentView(root)
+    }
+
+    private fun changeGain(delta: Float) {
+        val now = AudioBridgeService.loadGain(this)
+        AudioBridgeService.setGain(this, now + delta)
+        val pct = (AudioBridgeService.gain * 100).toInt()
+        Toast.makeText(this, "تضخيم الصوت: $pct%", Toast.LENGTH_SHORT).show()
     }
 
     override fun onResume() {
         super.onResume()
+        resumed = true
         TouchpadService.instance?.refreshDisplay()
+        handler.post(captureLoop)
+    }
+
+    override fun onPause() {
+        resumed = false
+        handler.removeCallbacks(captureLoop)
+        pad.setFrame(null)
+        super.onPause()
     }
 }
 
 /**
- * سطح لمس: إصبع واحد = تحريك المؤشر، نقرة = نقر، ضغط مطوّل = نقر مطوّل،
- * إصبعان = تمرير. مع تشغيل «السحب»: إصبع واحد = سحب (للنوافذ وتغيير الحجم).
+ * سطح لمس بوضعين:
+ *  • لمس مباشر (الافتراضي): يعرض لقطة حيّة من الشاشة الخارجية، ولمس أي نقطة فيها
+ *    يُنفَّذ على النقطة نفسها (نقر، سحب، تمرير) كأنها شاشة لمس.
+ *  • ماوس: إصبع = تحريك مؤشر، نقرة = نقر، ضغط مطوّل = نقر مطوّل، إصبعان = تمرير.
  */
-private class TouchpadView(ctx: Context) : View(ctx) {
+internal class TouchpadView(ctx: Context) : View(ctx) {
 
     private companion object {
         const val SENSITIVITY = 2.5f
@@ -88,8 +164,13 @@ private class TouchpadView(ctx: Context) : View(ctx) {
         const val TAP_MS = 300L
     }
 
+    var directMode = true
     var dragMode = false
-    var message = ""
+    var error = ""
+
+    private var frame: Frame? = null
+    private val dst = RectF()
+    private var directActive = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
@@ -116,23 +197,56 @@ private class TouchpadView(ctx: Context) : View(ctx) {
         textAlign = Paint.Align.CENTER
         textSize = 17f * ctx.resources.displayMetrics.scaledDensity
     }
+    private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val borderPaint = Paint().apply {
+        color = 0xFF5F6368.toInt()
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+    }
 
     init {
         setBackgroundColor(0xFF202124.toInt())
     }
 
+    fun setFrame(f: Frame?) {
+        val old = frame
+        frame = f
+        old?.release()
+        invalidate()
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        val f = frame
+        if (directMode && f != null) {
+            val bw = f.bitmap.width.toFloat()
+            val bh = f.bitmap.height.toFloat()
+            val scale = min(width / bw, height / bh)
+            val w = bw * scale
+            val h = bh * scale
+            val left = (width - w) / 2f
+            val top = 0f
+            dst.set(left, top, left + w, top + h)
+            canvas.drawBitmap(f.bitmap, null, dst, bitmapPaint)
+            canvas.drawRect(dst, borderPaint)
+            return
+        }
+        dst.setEmpty()
+
         val svc = TouchpadService.instance
-        val lines = mutableListOf(
-            "لوحة اللمس",
-            if (svc == null) "الخدمة غير مفعّلة في إمكانية الوصول" else svc.statusText(),
-            "إصبع واحد: تحريك المؤشر  •  نقرة: نقر",
-            "ضغط مطوّل: نقر مطوّل  •  إصبعان: تمرير",
-            if (dragMode) "وضع السحب مفعّل: حرّك الإصبع لسحب ما تحت المؤشر"
+        val lines = mutableListOf<String>()
+        lines += if (directMode) "لمس مباشر" else "لوحة اللمس (ماوس)"
+        lines += if (svc == null) "الخدمة غير مفعّلة في إمكانية الوصول" else svc.statusText()
+        if (directMode) {
+            lines += "بانتظار صورة الشاشة الخارجية…"
+            if (error.isNotEmpty()) lines += error
+            lines += "إن بقيت فارغة: أطفئ خدمة «جسر الصوت» في إمكانية الوصول ثم شغّلها"
+        } else {
+            lines += "إصبع واحد: تحريك المؤشر  •  نقرة: نقر"
+            lines += "ضغط مطوّل: نقر مطوّل  •  إصبعان: تمرير"
+            lines += if (dragMode) "وضع السحب مفعّل: حرّك الإصبع لسحب ما تحت المؤشر"
             else "لتغيير حجم نافذة أو تحريكها: فعّل «السحب» بالأسفل"
-        )
-        if (message.isNotEmpty()) lines += message
+        }
         var y = height / 2f - (lines.size / 2f) * text.textSize * 1.6f
         for (l in lines) {
             canvas.drawText(l, width / 2f, y, text)
@@ -154,6 +268,46 @@ private class TouchpadView(ctx: Context) : View(ctx) {
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        return if (directMode) handleDirect(e) else handleMouse(e)
+    }
+
+    // ---------- لمس مباشر ----------
+
+    private fun handleDirect(e: MotionEvent): Boolean {
+        val svc = TouchpadService.instance ?: return true
+        val size = svc.externalSize() ?: return true
+        if (dst.isEmpty) return true
+
+        fun ex(x: Float) = ((x - dst.left) / dst.width()).coerceIn(0f, 1f) * (size.first - 1)
+        fun ey(y: Float) = ((y - dst.top) / dst.height()).coerceIn(0f, 1f) * (size.second - 1)
+
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                if (dst.contains(e.x, e.y)) {
+                    directActive = true
+                    svc.touchDown(ex(e.x), ey(e.y))
+                } else {
+                    directActive = false
+                }
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                if (directActive) svc.touchMove(ex(e.getX(0)), ey(e.getY(0)))
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (directActive) {
+                    directActive = false
+                    svc.touchUp()
+                }
+            }
+        }
+        return true
+    }
+
+    // ---------- وضع الماوس ----------
+
+    private fun handleMouse(e: MotionEvent): Boolean {
         val svc = TouchpadService.instance
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
