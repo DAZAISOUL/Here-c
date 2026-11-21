@@ -167,9 +167,7 @@ class RemoteService : IRemote.Stub() {
     private class ShellContext(base: Context) : ContextWrapper(base) {
         override fun getPackageName(): String = "com.android.shell"
 
-        // دالة مخفية في Context: تتجاوزها بيئة التشغيل بنفس الاسم والتوقيع
-        @Suppress("unused")
-        fun getOpPackageName(): String = "com.android.shell"
+        override fun getOpPackageName(): String = "com.android.shell"
 
         override fun getApplicationContext(): Context = this
     }
