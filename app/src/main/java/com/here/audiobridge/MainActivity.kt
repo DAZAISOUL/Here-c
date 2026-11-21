@@ -89,6 +89,10 @@ class MainActivity : Activity() {
             setOnClickListener { showAppPicker() }
         })
         root.addView(Button(this).apply {
+            text = "وضع الألعاب: لمس متعدد الأصابع بلا تأخير (يتطلب Shizuku)"
+            setOnClickListener { startActivity(Intent(this@MainActivity, GameActivity::class.java)) }
+        })
+        root.addView(Button(this).apply {
             text = "لوحة اللمس للتحكم بالشاشة الخارجية"
             setOnClickListener {
                 if (TouchpadService.instance == null) {

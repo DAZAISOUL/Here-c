@@ -1,0 +1,26 @@
+package com.here.audiobridge;
+
+import android.view.Surface;
+
+// تعمل الخدمة بصلاحيات shell عبر Shizuku.
+// ملاحظة: يجب إعطاء رقم لكل الدوال (شرط AIDL عند وجود رقم صريح).
+interface IRemote {
+    // مطلوبة من Shizuku
+    void destroy() = 16777114;
+
+    // يبدأ نسخ الشاشة الخارجية إلى surface. يعيد "" عند النجاح أو سبب الفشل.
+    String startMirror(int displayId, in Surface surface, int width, int height) = 2;
+
+    void stopMirror() = 3;
+
+    // حدث لمس متعدد الأصابع. الإحداثيات بوحدة بكسل الشاشة الهدف.
+    oneway void touch(int action, int displayId, in int[] ids, in float[] xs, in float[] ys, long downTime) = 4;
+
+    // آخر خطأ في الحقن، أو "".
+    String lastError() = 5;
+
+    String info() = 6;
+
+    // ضغطة زر (رجوع/الرئيسية/الأخيرة) على الشاشة المحددة.
+    oneway void key(int keyCode, int displayId) = 7;
+}
