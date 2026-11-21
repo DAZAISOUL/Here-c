@@ -91,6 +91,11 @@ class TouchpadService : AccessibilityService() {
     @Volatile
     private var candidate: String? = null
 
+    private val followRunnable = Runnable { candidate?.let { followApp(it) } }
+
+    @Volatile
+    private var busy = false
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
@@ -104,11 +109,11 @@ class TouchpadService : AccessibilityService() {
         lastApp = pkg
         if (!isFollowEnabled(this)) return
         // لا ننقل إلا إن بقي التطبيق في المقدمة فعلًا بعد لحظة (يستبعد النوافذ العابرة)
+        // أحداث التطبيق المنقول نفسه على الشاشة الخارجية لا تُعدّ فتحًا جديدًا
+        if (pkg == lastFollowed && System.currentTimeMillis() - lastFollowAt < 20000) return
         candidate = pkg
-        handler.postDelayed({
-            if (candidate != pkg) return@postDelayed
-            followApp(pkg)
-        }, 1200)
+        handler.removeCallbacks(followRunnable)
+        handler.postDelayed(followRunnable, 500)
     }
 
     @Volatile var lastFollowed: String? = null
@@ -144,25 +149,33 @@ class TouchpadService : AccessibilityService() {
         tw = tw and 1.inv()
         th = th and 1.inv()
         val did = ext.displayId
+        val cur = Point()
+        @Suppress("DEPRECATION")
+        ext.getRealSize(cur)
+        if (cur.x == tw && cur.y == th) {
+            ExternalLauncher.launch(this, intent)
+            return
+        }
         Thread {
             try {
                 r.shell("wm size ${tw}x${th} -d $did")
             } catch (_: Throwable) {
             }
-            handler.postDelayed({ ExternalLauncher.launch(this, intent) }, 600)
+            handler.postDelayed({ ExternalLauncher.launch(this, intent) }, 350)
         }.start()
     }
 
     /** المتابعة التلقائية: أي تطبيق تفتحه ينتقل وحده إلى الشاشة الخارجية بملء الشاشة. */
     private fun followApp(pkg: String) {
         val now = System.currentTimeMillis()
-        // نفس التطبيق خلال ثوانٍ قليلة = أثر نقله هو، لا فتحًا جديدًا من المستخدم
-        if (pkg == lastFollowed && now - lastFollowAt < 5000) return
-        if (now - lastFollowAt < 800) return
+        if (busy) return
+        if (pkg == lastFollowed && now - lastFollowAt < 20000) return
         if (ExternalLauncher.externalDisplay(this) == null) return
         val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return
         lastFollowed = pkg
         lastFollowAt = now
+        busy = true
+        handler.postDelayed({ busy = false; lastFollowAt = System.currentTimeMillis() }, 4000)
         prepareSizeThenLaunch(intent)
         handler.postDelayed({
             try {
@@ -172,7 +185,7 @@ class TouchpadService : AccessibilityService() {
                 )
             } catch (_: Exception) {
             }
-        }, 700)
+        }, 900)
     }
 
     override fun onInterrupt() {}

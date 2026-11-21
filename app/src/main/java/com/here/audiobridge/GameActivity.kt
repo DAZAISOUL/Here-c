@@ -692,7 +692,7 @@ class GameView(
      * ثم يمدّها SurfaceView لتملأ السطح كله بلا أشرطة سوداء.
      */
     private fun updateBuffer() {
-        val bw = min(extW, 2560)
+        val bw = min(extW, 1920)
         val bh = (bw.toLong() * extH / extW).toInt()
         holder.setFixedSize(bw, bh)
     }
