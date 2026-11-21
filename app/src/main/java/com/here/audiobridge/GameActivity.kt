@@ -449,9 +449,17 @@ class GameActivity : Activity() {
         val p = Point()
         @Suppress("DEPRECATION")
         ext.getRealSize(p)
+        val changed = p.x != extW || p.y != extH
         extW = p.x
         extH = p.y
         gameView?.setExt(p.x, p.y)
+        if (changed) {
+            // أعد فتح التطبيق الحالي بالحدود الجديدة كي لا تبقى نافذته بالحجم القديم (مقصوصة)
+            val pkg = TouchpadService.instance?.let { it.lastFollowed ?: it.lastApp }
+            if (pkg != null) handler.postDelayed({
+                ExternalLauncher.launch(this, packageManager.getLaunchIntentForPackage(pkg))
+            }, 500)
+        }
         if (mirrorOn || fallback) {
             stopMirror()
             tryMirror()

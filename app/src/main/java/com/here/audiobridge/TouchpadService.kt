@@ -116,6 +116,45 @@ class TouchpadService : AccessibilityService() {
     @Volatile var lastFollowed: String? = null
     private var lastFollowAt = 0L
 
+    /**
+     * في «تخطيط التابلت» نضبط حجم الشاشة الخارجية أولًا ثم نفتح التطبيق، وإلا تبقى نافذته
+     * بالحجم القديم (أعرض من الشاشة) فيُقصّ جانبها الأيمن.
+     */
+    private fun prepareSizeThenLaunch(intent: Intent) {
+        val r = RemoteClient.remote
+        val tablet = getSharedPreferences("audiobridge", Context.MODE_PRIVATE)
+            .getBoolean("tablet_layout_v3", true)
+        val ext = ExternalLauncher.externalDisplay(this)
+        if (r == null || !tablet || ext == null) {
+            ExternalLauncher.launch(this, intent)
+            return
+        }
+        val tab = Point()
+        @Suppress("DEPRECATION")
+        (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager)
+            .getDisplay(Display.DEFAULT_DISPLAY).getRealSize(tab)
+        val tabW = maxOf(tab.x, tab.y)
+        val tabH = minOf(tab.x, tab.y)
+        val pw = ext.mode.physicalWidth
+        val ph = ext.mode.physicalHeight
+        var tw = ph * tabW / tabH
+        var th = ph
+        if (tw > pw) {
+            tw = pw
+            th = pw * tabH / tabW
+        }
+        tw = tw and 1.inv()
+        th = th and 1.inv()
+        val did = ext.displayId
+        Thread {
+            try {
+                r.shell("wm size ${tw}x${th} -d $did")
+            } catch (_: Throwable) {
+            }
+            handler.postDelayed({ ExternalLauncher.launch(this, intent) }, 600)
+        }.start()
+    }
+
     /** المتابعة التلقائية: أي تطبيق تفتحه ينتقل وحده إلى الشاشة الخارجية بملء الشاشة. */
     private fun followApp(pkg: String) {
         if (pkg == lastFollowed) return
@@ -125,7 +164,7 @@ class TouchpadService : AccessibilityService() {
         val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return
         lastFollowed = pkg
         lastFollowAt = now
-        ExternalLauncher.launch(this, intent)
+        prepareSizeThenLaunch(intent)
         handler.postDelayed({
             try {
                 startActivity(
