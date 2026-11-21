@@ -109,8 +109,7 @@ class TouchpadService : AccessibilityService() {
         candidate = pkg
         handler.postDelayed({
             if (candidate != pkg) return@postDelayed
-            val active = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
-            if (active == pkg) followApp(pkg)
+            followApp(pkg)
         }, 1200)
     }
 
