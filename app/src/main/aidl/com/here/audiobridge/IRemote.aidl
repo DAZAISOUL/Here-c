@@ -23,4 +23,7 @@ interface IRemote {
 
     // ضغطة زر (رجوع/الرئيسية/الأخيرة) على الشاشة المحددة.
     oneway void key(int keyCode, int displayId) = 7;
+
+    // ينفّذ أمر shell ويعيد ناتجه (للأوامر القصيرة مثل wm وam).
+    String shell(String cmd) = 8;
 }

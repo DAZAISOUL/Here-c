@@ -124,6 +124,17 @@ class RemoteService : IRemote.Stub() {
         }
     }
 
+    override fun shell(cmd: String): String {
+        return try {
+            val p = ProcessBuilder("sh", "-c", cmd).redirectErrorStream(true).start()
+            val out = p.inputStream.bufferedReader().readText()
+            p.waitFor(5, TimeUnit.SECONDS)
+            out.trim()
+        } catch (t: Throwable) {
+            "خطأ: ${root(t)}"
+        }
+    }
+
     override fun lastError(): String = error
 
     override fun info(): String =

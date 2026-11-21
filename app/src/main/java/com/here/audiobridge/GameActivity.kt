@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Point
 import android.graphics.Rect
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -15,7 +16,10 @@ import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowInsets
+import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
@@ -26,8 +30,11 @@ import rikka.shizuku.Shizuku
 import kotlin.math.min
 
 /**
- * وضع الألعاب: لوحة بنسبة الشاشة الخارجية. اللمس عليها (حتى 16 إصبعًا) يُحقن مباشرة
+ * وضع الألعاب: سطح لمس يملأ شاشة التابلت. اللمس عليه (حتى 16 إصبعًا) يُحقن مباشرة
  * على الشاشة الخارجية عبر Shizuku، فتعمل الإيماءات (تقريب/تكبير/عصا ألعاب) كالمعتاد.
+ *
+ * «تخطيط التابلت»: تُضبط الشاشة الخارجية على نسبة شاشة التابلت نفسها (wm size)،
+ * فتكون أماكن الأزرار ومناطق اللمس في اللعبة كما اعتدت عليها على التابلت.
  */
 class GameActivity : Activity() {
 
@@ -36,13 +43,23 @@ class GameActivity : Activity() {
     }
 
     private val handler = Handler(Looper.getMainLooper())
+    private val prefs by lazy { getSharedPreferences("audiobridge", MODE_PRIVATE) }
+
     private lateinit var container: FrameLayout
+    private lateinit var panel: LinearLayout
     private lateinit var statusView: TextView
+    private lateinit var tabletButton: Button
 
     private var gameView: GameView? = null
     private var displayId = -1
     private var extW = 0
     private var extH = 0
+    private var physW = 0
+    private var physH = 0
+
+    private var tabletMode = true
+    private var appliedW = 0
+    private var appliedH = 0
 
     private var surface: Surface? = null
     private var surfW = 0
@@ -57,6 +74,7 @@ class GameActivity : Activity() {
     private var displayMsg = ""
     private var shizukuMsg = ""
     private var mirrorMsg = ""
+    private var sizeMsg = ""
     private var injectMsg = ""
 
     private val binderListener = Shizuku.OnBinderReceivedListener {
@@ -120,20 +138,20 @@ class GameActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        tabletMode = prefs.getBoolean("tablet_layout", true)
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xFF202124.toInt())
-        }
+        val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         container = FrameLayout(this)
-        root.addView(container, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(
+            container,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
 
         statusView = TextView(this).apply {
             setTextColor(0xFFBDC1C6.toInt())
             textSize = 12f
             setPadding(16, 6, 16, 6)
         }
-        root.addView(statusView)
 
         fun row(vararg items: Pair<String, () -> Unit>): LinearLayout {
             val r = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -157,34 +175,89 @@ class GameActivity : Activity() {
             }
         }
 
-        root.addView(
-            row(
-                "رجوع" to { key(KeyEvent.KEYCODE_BACK) },
-                "الرئيسية" to { key(KeyEvent.KEYCODE_HOME) },
-                "الأخيرة" to { key(KeyEvent.KEYCODE_APP_SWITCH) },
-                "فتح تطبيق" to {
-                    ExternalLauncher.showPicker(this) { msg ->
-                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                    }
+        val row1 = row(
+            "رجوع" to { key(KeyEvent.KEYCODE_BACK) },
+            "الرئيسية" to { homeExternal() },
+            "الأخيرة" to { key(KeyEvent.KEYCODE_APP_SWITCH) },
+            "فتح تطبيق" to {
+                ExternalLauncher.showPicker(this) { msg ->
+                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
                 }
+            }
+        )
+        val row2 = row(
+            "الصوت −" to { changeGain(-0.5f) },
+            "الصوت +" to { changeGain(+0.5f) },
+            "إعادة المعاينة" to { retryMirror() },
+            "فتح Shizuku" to {
+                packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                    ?.let { startActivity(it) }
+                    ?: Toast.makeText(this, "Shizuku غير مثبّت", Toast.LENGTH_LONG).show()
+            }
+        )
+        val row3 = row(
+            "تخطيط التابلت" to { toggleTablet() },
+            "قائمة التطبيق" to { finish() },
+            "إخفاء اللوحة" to { panel.visibility = View.GONE }
+        )
+        tabletButton = row3.getChildAt(0) as Button
+        updateTabletButton()
+
+        panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xE6202124.toInt())
+            addView(statusView)
+            addView(row1)
+            addView(row2)
+            addView(row3)
+        }
+        root.addView(
+            panel,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
             )
         )
-        root.addView(
-            row(
-                "الصوت −" to { changeGain(-0.5f) },
-                "الصوت +" to { changeGain(+0.5f) },
-                "إعادة المعاينة" to { retryMirror() },
-                "فتح Shizuku" to {
-                    packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
-                        ?.let { startActivity(it) }
-                        ?: Toast.makeText(this, "Shizuku غير مثبّت", Toast.LENGTH_LONG).show()
-                }
-            )
-        )
+
+        // زر صغير لإظهار/إخفاء اللوحة. يُترك الباقي كله سطح لمس.
+        val toggle = Button(this).apply {
+            text = "☰"
+            alpha = 0.55f
+            setOnClickListener {
+                panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+            }
+        }
+        root.addView(toggle, FrameLayout.LayoutParams(dp(56), dp(40), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+
         setContentView(root)
+        goImmersive()
 
         Shizuku.addBinderReceivedListenerSticky(binderListener)
         Shizuku.addRequestPermissionResultListener(permListener)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) goImmersive()
+    }
+
+    private fun goImmersive() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(false)
+            window.insetsController?.let {
+                it.hide(WindowInsets.Type.systemBars())
+                it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                View.SYSTEM_UI_FLAG_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+        }
     }
 
     override fun onResume() {
@@ -195,6 +268,7 @@ class GameActivity : Activity() {
             mirrorBusy = false
             if (RemoteClient.remote != null) {
                 tryMirror()
+                applyTabletLayout()
             } else {
                 mirrorMsg = "انقطع الاتصال بالخدمة"
                 handler.postDelayed({ if (resumed) refreshShizuku() }, 1000)
@@ -215,6 +289,8 @@ class GameActivity : Activity() {
     }
 
     override fun onDestroy() {
+        // عند الخروج من وضع الألعاب نعيد الشاشة الخارجية لحجمها الأصلي
+        if (isFinishing && appliedW != 0) resetDisplaySize(wait = true)
         Shizuku.removeBinderReceivedListener(binderListener)
         Shizuku.removeRequestPermissionResultListener(permListener)
         super.onDestroy()
@@ -261,13 +337,25 @@ class GameActivity : Activity() {
         val p = Point()
         @Suppress("DEPRECATION")
         ext.getRealSize(p)
-        if (gameView != null && ext.displayId == displayId && p.x == extW && p.y == extH) return
+        physW = ext.mode.physicalWidth
+        physH = ext.mode.physicalHeight
+
+        val existing = gameView
+        if (existing != null && ext.displayId == displayId) {
+            extW = p.x
+            extH = p.y
+            existing.setExt(p.x, p.y)
+            return
+        }
 
         removeView()
         displayId = ext.displayId
         extW = p.x
         extH = p.y
+        appliedW = 0
+        appliedH = 0
         val v = GameView(this, extW, extH, displayId)
+        v.fill = tabletMode
         v.onSurface = { s, w, h ->
             val same = surface === s && surfW == w && surfH == h
             surface = s
@@ -277,6 +365,7 @@ class GameActivity : Activity() {
                 mirrorOn = false
                 tryMirror()
             }
+            applyTabletLayout()
         }
         v.onGone = {
             stopMirror()
@@ -300,13 +389,120 @@ class GameActivity : Activity() {
         surface = null
     }
 
+    // ---------- تخطيط التابلت ----------
+
+    /** يضبط الشاشة الخارجية على نسبة سطح اللمس (شاشة التابلت) مع الإبقاء على ارتفاعها الفعلي. */
+    private fun applyTabletLayout() {
+        if (!tabletMode) return
+        val r = RemoteClient.remote ?: return
+        if (surfW <= 0 || surfH <= 0 || physW <= 0 || physH <= 0 || displayId < 0) return
+
+        var tw = physH * surfW / surfH
+        var th = physH
+        if (tw > physW) {
+            tw = physW
+            th = physW * surfH / surfW
+        }
+        tw = tw and 1.inv()
+        th = th and 1.inv()
+        if (appliedW == tw && appliedH == th) return
+        appliedW = tw
+        appliedH = th
+
+        val did = displayId
+        sizeMsg = "جارٍ ضبط الشاشة الخارجية على ${tw}×${th}…"
+        render()
+        Thread {
+            val out = try {
+                r.shell("wm size ${tw}x${th} -d $did")
+            } catch (t: Throwable) {
+                "خطأ: ${t.message}"
+            }
+            runOnUiThread {
+                sizeMsg = if (out.isBlank()) "تخطيط التابلت: ${tw}×${th}" else "تخطيط التابلت: $out"
+                handler.postDelayed({ afterSizeChange() }, 700)
+                render()
+            }
+        }.start()
+    }
+
+    private fun afterSizeChange() {
+        val ext = ExternalLauncher.externalDisplay(this) ?: return
+        val p = Point()
+        @Suppress("DEPRECATION")
+        ext.getRealSize(p)
+        extW = p.x
+        extH = p.y
+        gameView?.setExt(p.x, p.y)
+        if (mirrorOn || fallback) {
+            stopMirror()
+            tryMirror()
+        }
+        render()
+    }
+
+    private fun resetDisplaySize(wait: Boolean = false) {
+        val r = RemoteClient.remote
+        val did = displayId
+        appliedW = 0
+        appliedH = 0
+        if (r == null || did < 0) return
+        if (wait) {
+            try {
+                r.shell("wm size reset -d $did")
+            } catch (_: Throwable) {
+            }
+            return
+        }
+        Thread {
+            try {
+                r.shell("wm size reset -d $did")
+            } catch (_: Throwable) {
+            }
+            runOnUiThread {
+                sizeMsg = "عاد حجم الشاشة الخارجية لوضعه الأصلي"
+                handler.postDelayed({ afterSizeChange() }, 700)
+                render()
+            }
+        }.start()
+    }
+
+    private fun toggleTablet() {
+        tabletMode = !tabletMode
+        prefs.edit().putBoolean("tablet_layout", tabletMode).apply()
+        updateTabletButton()
+        gameView?.fill = tabletMode
+        if (tabletMode) applyTabletLayout() else resetDisplaySize()
+    }
+
+    private fun updateTabletButton() {
+        tabletButton.text = if (tabletMode) "تخطيط التابلت: تشغيل" else "تخطيط التابلت: إيقاف"
+    }
+
+    // ---------- الرئيسية ----------
+
+    /** يعيد الشاشة الخارجية إلى الشاشة الرئيسية (قائمة التطبيقات) دون إزعاج التابلت. */
+    private fun homeExternal() {
+        val r = RemoteClient.remote ?: return
+        val did = displayId
+        Thread {
+            val out = try {
+                r.shell("am start --display $did -a android.intent.action.MAIN -c android.intent.category.HOME")
+            } catch (t: Throwable) {
+                "خطأ: ${t.message}"
+            }
+            runOnUiThread {
+                Toast.makeText(this, if (out.isBlank()) "تم" else out.take(160), Toast.LENGTH_SHORT).show()
+            }
+        }.start()
+    }
+
     // ---------- المعاينة ----------
 
     private fun tryMirror() {
         val r = RemoteClient.remote ?: return
         val s = surface ?: return
         if (mirrorOn || mirrorBusy || fallback) return
-        val prefs = getSharedPreferences("audiobridge", MODE_PRIVATE)
         if (prefs.getBoolean("mirror_pending", false)) {
             // المحاولة السابقة لم تنتهِ بسلام (سقطت الخدمة)، لا نكررها تلقائيًا
             mirrorMsg = "المعاينة الحيّة أسقطت الخدمة سابقًا، فاستُخدمت اللقطات. «إعادة المعاينة» للمحاولة"
@@ -356,8 +552,7 @@ class GameActivity : Activity() {
     }
 
     private fun retryMirror() {
-        getSharedPreferences("audiobridge", MODE_PRIVATE)
-            .edit().putBoolean("mirror_pending", false).apply()
+        prefs.edit().putBoolean("mirror_pending", false).apply()
         stopMirror()
         mirrorBusy = false
         tryMirror()
@@ -385,35 +580,58 @@ class GameActivity : Activity() {
         Toast.makeText(this, "تضخيم الصوت: $pct%", Toast.LENGTH_SHORT).show()
     }
 
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
     private fun render() {
         val parts = ArrayList<String>()
         if (displayMsg.isNotEmpty()) parts += displayMsg
         if (shizukuMsg.isNotEmpty()) parts += shizukuMsg
         if (RemoteClient.remote != null) parts += "الخدمة متصلة (لمس متعدد جاهز)"
+        if (sizeMsg.isNotEmpty()) parts += sizeMsg
         if (mirrorMsg.isNotEmpty()) parts += mirrorMsg
         if (injectMsg.isNotEmpty()) parts += injectMsg
         statusView.text = parts.joinToString("\n")
     }
 }
 
-/** سطح بنسبة الشاشة الخارجية. يعرض نسخة منها ويحقن اللمس المتعدد فيها. */
+/**
+ * سطح اللمس. في «تخطيط التابلت» يملأ الشاشة كلها (نسبته = نسبة الشاشة الخارجية بعد الضبط)،
+ * وفي الوضع الآخر يحافظ على نسبة الشاشة الخارجية الأصلية مع أشرطة جانبية.
+ */
 class GameView(
     ctx: Context,
-    private val extW: Int,
-    private val extH: Int,
+    var extW: Int,
+    var extH: Int,
     private val displayId: Int
 ) : SurfaceView(ctx), SurfaceHolder.Callback {
 
     var onSurface: ((Surface, Int, Int) -> Unit)? = null
     var onGone: (() -> Unit)? = null
 
+    var fill = true
+        set(value) {
+            field = value
+            requestLayout()
+        }
+
     init {
         holder.addCallback(this)
+    }
+
+    fun setExt(w: Int, h: Int) {
+        if (w == extW && h == extH) return
+        extW = w
+        extH = h
+        if (!fill) requestLayout()
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val maxW = MeasureSpec.getSize(widthMeasureSpec)
         val maxH = MeasureSpec.getSize(heightMeasureSpec)
+        if (fill) {
+            setMeasuredDimension(maxW, maxH)
+            return
+        }
         val ratio = extW.toFloat() / extH.toFloat()
         var w = maxW
         var h = (w / ratio).toInt()
@@ -422,6 +640,12 @@ class GameView(
             w = (h * ratio).toInt()
         }
         setMeasuredDimension(w, h)
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // نمنع إيماءات الرجوع من الحواف أثناء اللعب (النظام يحدّها بما يقارب 200dp)
+        if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = listOf(Rect(0, 0, w, h))
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {}
