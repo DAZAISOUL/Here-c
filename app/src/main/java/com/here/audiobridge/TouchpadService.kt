@@ -100,9 +100,7 @@ class TouchpadService : AccessibilityService() {
             pkg.startsWith("com.miui.") && pkg != "com.miui.player" && pkg != "com.miui.gallery"
         ) return
         // نوافذ الحوارات والقوائم والعناصر ليست تطبيقًا فتحه المستخدم
-        if (cls.startsWith("android.") || cls.startsWith("androidx.") || cls.contains("Dialog") ||
-            cls.contains("Popup") || cls.contains("Toast")
-        ) return
+        if (cls.contains("Dialog") || cls.contains("Popup") || cls.contains("Toast")) return
         lastApp = pkg
         if (!isFollowEnabled(this)) return
         // لا ننقل إلا إن بقي التطبيق في المقدمة فعلًا بعد لحظة (يستبعد النوافذ العابرة)
@@ -157,8 +155,9 @@ class TouchpadService : AccessibilityService() {
 
     /** المتابعة التلقائية: أي تطبيق تفتحه ينتقل وحده إلى الشاشة الخارجية بملء الشاشة. */
     private fun followApp(pkg: String) {
-        if (pkg == lastFollowed) return
         val now = System.currentTimeMillis()
+        // نفس التطبيق خلال ثوانٍ قليلة = أثر نقله هو، لا فتحًا جديدًا من المستخدم
+        if (pkg == lastFollowed && now - lastFollowAt < 5000) return
         if (now - lastFollowAt < 800) return
         if (ExternalLauncher.externalDisplay(this) == null) return
         val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return

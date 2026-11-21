@@ -13,6 +13,11 @@ import android.view.Display
 /** فتح التطبيقات على الشاشة الخارجية المستقلة (وضع التمديد/سطح المكتب). */
 object ExternalLauncher {
 
+    /** آخر تطبيق فتحناه على الشاشة الخارجية. */
+    @Volatile
+    var lastPkg: String? = null
+
+
     fun externalDisplay(ctx: Context): Display? {
         val dm = ctx.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         return dm.displays.firstOrNull { it.displayId != Display.DEFAULT_DISPLAY }
@@ -33,6 +38,7 @@ object ExternalLauncher {
             // بدون MULTIPLE_TASK: إعادة الفتح تُرجع النافذة الموجودة بدل نسخة جديدة
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             activity.startActivity(intent, opts.toBundle())
+            lastPkg = intent.component?.packageName ?: intent.`package` ?: lastPkg
             "فُتح على الشاشة الخارجية (${ext.name})"
         } catch (e: Exception) {
             "رفض النظام الفتح على الشاشة الخارجية: ${e.message}"

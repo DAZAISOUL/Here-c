@@ -449,16 +449,27 @@ class GameActivity : Activity() {
         val p = Point()
         @Suppress("DEPRECATION")
         ext.getRealSize(p)
-        val changed = p.x != extW || p.y != extH
+        val changed = extW > 0 && extH > 0 && (p.x != extW || p.y != extH)
         extW = p.x
         extH = p.y
         gameView?.setExt(p.x, p.y)
-        if (changed) {
-            // أعد فتح التطبيق الحالي بالحدود الجديدة كي لا تبقى نافذته بالحجم القديم (مقصوصة)
-            val pkg = TouchpadService.instance?.let { it.lastFollowed ?: it.lastApp }
-            if (pkg != null) handler.postDelayed({
-                ExternalLauncher.launch(this, packageManager.getLaunchIntentForPackage(pkg))
-            }, 500)
+        val pkg = ExternalLauncher.lastPkg
+        val r = RemoteClient.remote
+        if (changed && pkg != null && r != null) {
+            // نافذة التطبيق تبقى بحجمها القديم (فتُقصّ) ولا يمكن تغييرها، فنعيد تشغيله بالحجم الجديد
+            Thread {
+                try {
+                    r.shell("am force-stop $pkg")
+                } catch (_: Throwable) {
+                }
+                try {
+                    Thread.sleep(500)
+                } catch (_: InterruptedException) {
+                }
+                runOnUiThread {
+                    ExternalLauncher.launch(this, packageManager.getLaunchIntentForPackage(pkg))
+                }
+            }.start()
         }
         if (mirrorOn || fallback) {
             stopMirror()
