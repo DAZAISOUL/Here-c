@@ -160,6 +160,7 @@ class TouchpadActivity : Activity() {
 
     override fun onPause() {
         resumed = false
+        TouchpadService.instance?.setCursorVisible(false)
         handler.removeCallbacks(captureLoop)
         pad.setFrame(null)
         super.onPause()

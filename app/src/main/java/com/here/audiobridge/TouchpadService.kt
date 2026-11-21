@@ -56,7 +56,7 @@ class TouchpadService : AccessibilityService() {
     private var cursor: CursorView? = null
     private var cursorWm: WindowManager? = null
     private var cursorLp: WindowManager.LayoutParams? = null
-    private var cursorHidden = false
+    private var cursorHidden = true
 
     private var sx = 0f
     private var sy = 0f

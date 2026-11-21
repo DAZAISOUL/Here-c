@@ -265,6 +265,7 @@ class GameActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        TouchpadService.instance?.setCursorVisible(false) // لا مؤشر في وضع اللمس
         resumed = true
         RemoteClient.onChanged = {
             mirrorOn = false
