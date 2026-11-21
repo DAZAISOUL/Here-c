@@ -34,6 +34,14 @@ class TouchpadService : AccessibilityService() {
         var instance: TouchpadService? = null
 
         private const val SCROLL_GAIN = 2f
+
+        fun isFollowEnabled(c: Context) =
+            c.getSharedPreferences("follow", Context.MODE_PRIVATE).getBoolean("on", false)
+
+        fun setFollowEnabled(c: Context, v: Boolean) {
+            c.getSharedPreferences("follow", Context.MODE_PRIVATE).edit().putBoolean("on", v).apply()
+            instance?.lastFollowed = null
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -82,6 +90,31 @@ class TouchpadService : AccessibilityService() {
             pkg.contains("inputmethod")
         ) return
         lastApp = pkg
+        if (isFollowEnabled(this)) followApp(pkg)
+    }
+
+    @Volatile var lastFollowed: String? = null
+    private var lastFollowAt = 0L
+
+    /** المتابعة التلقائية: أي تطبيق تفتحه ينتقل وحده إلى الشاشة الخارجية بملء الشاشة. */
+    private fun followApp(pkg: String) {
+        if (pkg == lastFollowed) return
+        val now = System.currentTimeMillis()
+        if (now - lastFollowAt < 800) return
+        if (ExternalLauncher.externalDisplay(this) == null) return
+        val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return
+        lastFollowed = pkg
+        lastFollowAt = now
+        ExternalLauncher.launch(this, intent)
+        handler.postDelayed({
+            try {
+                startActivity(
+                    Intent(this, GameActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                )
+            } catch (_: Exception) {
+            }
+        }, 700)
     }
 
     override fun onInterrupt() {}

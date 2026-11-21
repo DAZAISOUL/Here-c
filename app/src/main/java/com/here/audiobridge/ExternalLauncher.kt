@@ -19,7 +19,7 @@ object ExternalLauncher {
     }
 
     /** يعيد رسالة حالة جاهزة للعرض. */
-    fun launch(activity: Activity, intent: Intent?): String {
+    fun launch(activity: Context, intent: Intent?): String {
         if (intent == null) return "التطبيق غير مثبّت"
         val ext = externalDisplay(activity)
             ?: return "لا توجد شاشة خارجية مستقلة. الشاشة في وضع النسخ، فعّل وضع سطح المكتب أولًا."

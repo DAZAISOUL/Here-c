@@ -89,6 +89,20 @@ class MainActivity : Activity() {
             setOnClickListener { showAppPicker() }
         })
         root.addView(Button(this).apply {
+            fun label() = if (TouchpadService.isFollowEnabled(context))
+                "المتابعة التلقائية: مفعّلة (اضغط للإيقاف)" else "المتابعة التلقائية: متوقفة (اضغط للتشغيل)"
+            text = label()
+            setOnClickListener {
+                if (TouchpadService.instance == null) {
+                    statusView.text = "فعّل «جسر الصوت» في إعدادات إمكانية الوصول أولًا ثم ارجع."
+                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                } else {
+                    TouchpadService.setFollowEnabled(context, !TouchpadService.isFollowEnabled(context))
+                    text = label()
+                }
+            }
+        })
+        root.addView(Button(this).apply {
             text = "فتح آخر تطبيق استخدمته على الشاشة الخارجية مباشرة"
             setOnClickListener {
                 val pkg = TouchpadService.instance?.lastApp
