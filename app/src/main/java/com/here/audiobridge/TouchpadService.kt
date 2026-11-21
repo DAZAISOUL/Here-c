@@ -80,17 +80,38 @@ class TouchpadService : AccessibilityService() {
     @Volatile
     var lastApp: String? = null
 
+    private val ignored = setOf(
+        "android", "com.miui.securitycenter", "com.miui.guardprovider", "com.miui.home",
+        "com.android.launcher3", "com.mi.android.globallauncher", "com.google.android.googlequicksearchbox",
+        "moe.shizuku.privileged.api", "com.miui.systemui.plugin", "com.miui.notification",
+        "com.xiaomi.xmsf", "com.miui.powerkeeper", "com.miui.cleaner", "com.lbe.security.miui",
+        "com.google.android.gms", "com.android.settings.intelligence"
+    )
+
+    @Volatile
+    private var candidate: String? = null
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
-        if (pkg == packageName || pkg == "android" ||
-            pkg.startsWith("com.android.systemui") ||
-            pkg == "com.miui.home" || pkg == "com.android.launcher3" ||
-            pkg == "com.mi.android.globallauncher" || pkg == "moe.shizuku.privileged.api" ||
-            pkg.contains("inputmethod")
+        val cls = event.className?.toString() ?: ""
+        if (pkg == packageName || pkg in ignored ||
+            pkg.startsWith("com.android.systemui") || pkg.contains("inputmethod") ||
+            pkg.startsWith("com.miui.") && pkg != "com.miui.player" && pkg != "com.miui.gallery"
+        ) return
+        // نوافذ الحوارات والقوائم والعناصر ليست تطبيقًا فتحه المستخدم
+        if (cls.startsWith("android.") || cls.startsWith("androidx.") || cls.contains("Dialog") ||
+            cls.contains("Popup") || cls.contains("Toast")
         ) return
         lastApp = pkg
-        if (isFollowEnabled(this)) followApp(pkg)
+        if (!isFollowEnabled(this)) return
+        // لا ننقل إلا إن بقي التطبيق في المقدمة فعلًا بعد لحظة (يستبعد النوافذ العابرة)
+        candidate = pkg
+        handler.postDelayed({
+            if (candidate != pkg) return@postDelayed
+            val active = try { rootInActiveWindow?.packageName?.toString() } catch (_: Throwable) { null }
+            if (active == pkg) followApp(pkg)
+        }, 1200)
     }
 
     @Volatile var lastFollowed: String? = null
