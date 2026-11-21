@@ -26,6 +26,7 @@ class TouchpadActivity : Activity() {
 
     private lateinit var pad: TouchpadView
     private lateinit var dragButton: Button
+    private lateinit var previewButton: Button
     private lateinit var modeButton: Button
     private val handler = Handler(Looper.getMainLooper())
     private var resumed = false
@@ -35,7 +36,7 @@ class TouchpadActivity : Activity() {
         override fun run() {
             if (!resumed) return
             val svc = TouchpadService.instance
-            if (svc == null || !pad.directMode) {
+            if (svc == null || !pad.directMode || !pad.preview) {
                 handler.postDelayed(this, 500)
                 return
             }
@@ -108,7 +109,13 @@ class TouchpadActivity : Activity() {
             act("الوضع: لمس مباشر") { b ->
                 pad.directMode = !pad.directMode
                 b.text = if (pad.directMode) "الوضع: لمس مباشر" else "الوضع: ماوس"
-                dragButton.visibility = if (pad.directMode) View.GONE else View.VISIBLE
+                applyMode()
+                pad.invalidate()
+            },
+            act("المعاينة: تشغيل") { b ->
+                pad.preview = !pad.preview
+                b.text = if (pad.preview) "المعاينة: تشغيل" else "المعاينة: إيقاف"
+                if (!pad.preview) pad.setFrame(null)
                 pad.invalidate()
             },
             act("السحب: إيقاف") { b ->
@@ -120,12 +127,20 @@ class TouchpadActivity : Activity() {
             act("الصوت +") { changeGain(+0.5f) }
         )
         modeButton = row2.getChildAt(0) as Button
-        dragButton = row2.getChildAt(1) as Button
+        previewButton = row2.getChildAt(1) as Button
+        dragButton = row2.getChildAt(2) as Button
         dragButton.visibility = View.GONE // السحب خاص بوضع الماوس
 
         root.addView(row1)
         root.addView(row2)
         setContentView(root)
+    }
+
+    /** وضع اللمس المباشر: بلا مؤشر. وضع الماوس: مؤشر ظاهر وزر السحب. */
+    private fun applyMode() {
+        TouchpadService.instance?.setCursorVisible(!pad.directMode)
+        dragButton.visibility = if (pad.directMode) View.GONE else View.VISIBLE
+        previewButton.visibility = if (pad.directMode) View.VISIBLE else View.GONE
     }
 
     private fun changeGain(delta: Float) {
@@ -139,6 +154,7 @@ class TouchpadActivity : Activity() {
         super.onResume()
         resumed = true
         TouchpadService.instance?.refreshDisplay()
+        applyMode()
         handler.post(captureLoop)
     }
 
@@ -162,15 +178,33 @@ internal class TouchpadView(ctx: Context) : View(ctx) {
         const val SENSITIVITY = 2.5f
         const val LONG_PRESS_MS = 500L
         const val TAP_MS = 300L
+        const val HOLD_MS = 120L // بعدها يبدأ اللمس كسحب/ضغط مستمر بدل نقرة سريعة
     }
 
     var directMode = true
     var dragMode = false
     var error = ""
+    var preview = true
 
     private var frame: Frame? = null
     private val dst = RectF()
     private var directActive = false
+    private var pendingStart = false
+    private var downX = 0f
+    private var downY = 0f
+    private var downEx = 0f
+    private var downEy = 0f
+
+    private val holdStart = Runnable {
+        val s = TouchpadService.instance
+        if (pendingStart && directActive && s != null) beginStroke(s)
+    }
+
+    private fun beginStroke(svc: TouchpadService) {
+        pendingStart = false
+        handler.removeCallbacks(holdStart)
+        svc.touchDown(downEx, downEy)
+    }
 
     private val handler = Handler(Looper.getMainLooper())
     private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
@@ -198,6 +232,10 @@ internal class TouchpadView(ctx: Context) : View(ctx) {
         textSize = 17f * ctx.resources.displayMetrics.scaledDensity
     }
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val panelPaint = Paint().apply {
+        color = 0xFF2B2D31.toInt()
+        style = Paint.Style.FILL
+    }
     private val borderPaint = Paint().apply {
         color = 0xFF5F6368.toInt()
         style = Paint.Style.STROKE
@@ -230,6 +268,23 @@ internal class TouchpadView(ctx: Context) : View(ctx) {
             canvas.drawBitmap(f.bitmap, null, dst, bitmapPaint)
             canvas.drawRect(dst, borderPaint)
             return
+        }
+        if (directMode && !preview) {
+            // بدون معاينة: لوحة بنسبة الشاشة الخارجية فقط، لا لقطات ولا حمل إضافي
+            val size = TouchpadService.instance?.externalSize()
+            if (size != null) {
+                val bw = size.first.toFloat()
+                val bh = size.second.toFloat()
+                val scale = min(width / bw, height / bh)
+                val w = bw * scale
+                val h = bh * scale
+                val left = (width - w) / 2f
+                dst.set(left, 0f, left + w, h)
+                canvas.drawRect(dst, panelPaint)
+                canvas.drawRect(dst, borderPaint)
+                canvas.drawText("لمس مباشر بدون معاينة (أخف على الجهاز)", dst.centerX(), dst.centerY(), text)
+                return
+            }
         }
         dst.setEmpty()
 
@@ -285,20 +340,34 @@ internal class TouchpadView(ctx: Context) : View(ctx) {
             MotionEvent.ACTION_DOWN -> {
                 if (dst.contains(e.x, e.y)) {
                     directActive = true
-                    svc.touchDown(ex(e.x), ey(e.y))
+                    pendingStart = true
+                    downX = e.x
+                    downY = e.y
+                    downEx = ex(e.x)
+                    downEy = ey(e.y)
+                    handler.postDelayed(holdStart, HOLD_MS)
                 } else {
                     directActive = false
                 }
             }
 
             MotionEvent.ACTION_MOVE -> {
-                if (directActive) svc.touchMove(ex(e.getX(0)), ey(e.getY(0)))
+                if (directActive) {
+                    if (pendingStart && hypot(e.getX(0) - downX, e.getY(0) - downY) > slop) beginStroke(svc)
+                    if (!pendingStart) svc.touchMove(ex(e.getX(0)), ey(e.getY(0)))
+                }
             }
 
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                 if (directActive) {
                     directActive = false
-                    svc.touchUp()
+                    handler.removeCallbacks(holdStart)
+                    if (pendingStart) {
+                        pendingStart = false
+                        if (e.actionMasked == MotionEvent.ACTION_UP) svc.tap(downEx, downEy)
+                    } else {
+                        svc.touchUp()
+                    }
                 }
             }
         }

@@ -48,6 +48,7 @@ class TouchpadService : AccessibilityService() {
     private var cursor: CursorView? = null
     private var cursorWm: WindowManager? = null
     private var cursorLp: WindowManager.LayoutParams? = null
+    private var cursorHidden = false
 
     private var sx = 0f
     private var sy = 0f
@@ -126,6 +127,7 @@ class TouchpadService : AccessibilityService() {
             lp.gravity = Gravity.TOP or Gravity.START
             lp.x = cx.toInt()
             lp.y = cy.toInt()
+            view.visibility = if (cursorHidden) View.INVISIBLE else View.VISIBLE
             wm.addView(view, lp)
             cursor = view
             cursorWm = wm
@@ -215,6 +217,19 @@ class TouchpadService : AccessibilityService() {
             cursorWm?.updateViewLayout(v, lp)
         } catch (_: Exception) {
         }
+    }
+
+    /** إخفاء/إظهار المؤشر على الشاشة الخارجية (يُخفى في وضع اللمس المباشر). */
+    fun setCursorVisible(visible: Boolean) {
+        cursorHidden = !visible
+        cursor?.visibility = if (visible) View.VISIBLE else View.INVISIBLE
+    }
+
+    /** نقرة واحدة سريعة في نقطة مطلقة (لمس مباشر). */
+    fun tap(x: Float, y: Float) {
+        if (displayId < 0) return
+        moveTo(x, y)
+        dispatch(Path().apply { moveTo(cx, cy) }, 40)
     }
 
     fun click() {
