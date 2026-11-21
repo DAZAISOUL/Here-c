@@ -2,6 +2,7 @@ package com.here.audiobridge
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Point
 import android.graphics.Rect
@@ -139,8 +140,8 @@ class GameActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // الافتراضي: الشاشة الخارجية بحجمها الكامل الأصلي (بدون أشرطة سوداء)
-        tabletMode = prefs.getBoolean("tablet_layout_v2", false)
+        // الافتراضي: تخطيط التابلت (نسبة 3:2): شكل طبيعي ولمس متناسق بلا تمدد
+        tabletMode = prefs.getBoolean("tablet_layout_v3", true)
 
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         container = FrameLayout(this)
@@ -179,7 +180,7 @@ class GameActivity : Activity() {
 
         val row1 = row(
             "رجوع" to { key(KeyEvent.KEYCODE_BACK) },
-            "الرئيسية" to { homeExternal() },
+            "الرئيسية" to { goMainMenu() },
             "الأخيرة" to { key(KeyEvent.KEYCODE_APP_SWITCH) },
             "فتح تطبيق" to {
                 ExternalLauncher.showPicker(this) { msg ->
@@ -199,7 +200,6 @@ class GameActivity : Activity() {
         )
         val row3 = row(
             "تخطيط التابلت" to { toggleTablet() },
-            "قائمة التطبيق" to { finish() },
             "إخفاء اللوحة" to { panel.visibility = View.GONE }
         )
         tabletButton = row3.getChildAt(0) as Button
@@ -486,7 +486,7 @@ class GameActivity : Activity() {
 
     private fun toggleTablet() {
         tabletMode = !tabletMode
-        prefs.edit().putBoolean("tablet_layout_v2", tabletMode).apply()
+        prefs.edit().putBoolean("tablet_layout_v3", tabletMode).apply()
         updateTabletButton()
         if (tabletMode) applyTabletLayout() else resetDisplaySize()
     }
@@ -497,20 +497,13 @@ class GameActivity : Activity() {
 
     // ---------- الرئيسية ----------
 
-    /** يعيد الشاشة الخارجية إلى الشاشة الرئيسية (قائمة التطبيقات) دون إزعاج التابلت. */
-    private fun homeExternal() {
-        val r = RemoteClient.remote ?: return
-        val did = displayId
-        Thread {
-            val out = try {
-                r.shell("am start --display $did -a android.intent.action.MAIN -c android.intent.category.HOME")
-            } catch (t: Throwable) {
-                "خطأ: ${t.message}"
-            }
-            runOnUiThread {
-                Toast.makeText(this, if (out.isBlank()) "تم" else out.take(160), Toast.LENGTH_SHORT).show()
-            }
-        }.start()
+    /** يرجع إلى القائمة الرئيسية للتطبيق (لا إلى شاشة التابلت الرئيسية)، ويُعيد حجم الشاشة الخارجية. */
+    private fun goMainMenu() {
+        startActivity(
+            Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        )
+        finish()
     }
 
     // ---------- المعاينة ----------
@@ -640,7 +633,7 @@ class GameView(
      * ثم يمدّها SurfaceView لتملأ السطح كله بلا أشرطة سوداء.
      */
     private fun updateBuffer() {
-        val bw = min(extW, 1920)
+        val bw = min(extW, 2560)
         val bh = (bw.toLong() * extH / extW).toInt()
         holder.setFixedSize(bw, bh)
     }
