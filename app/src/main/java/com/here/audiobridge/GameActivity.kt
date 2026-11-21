@@ -471,7 +471,7 @@ class GameActivity : Activity() {
                 }
             }.start()
         }
-        if (mirrorOn || fallback) {
+        if (changed && (mirrorOn || fallback)) {
             stopMirror()
             tryMirror()
         }

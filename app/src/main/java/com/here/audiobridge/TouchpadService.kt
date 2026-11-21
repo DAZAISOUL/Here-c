@@ -91,6 +91,9 @@ class TouchpadService : AccessibilityService() {
     @Volatile
     private var candidate: String? = null
 
+    @Volatile
+    private var lastSeen: String? = null
+
     private val followRunnable = Runnable { candidate?.let { followApp(it) } }
 
     @Volatile
@@ -100,6 +103,12 @@ class TouchpadService : AccessibilityService() {
         if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
         val pkg = event.packageName?.toString() ?: return
         val cls = event.className?.toString() ?: ""
+        // الشاشة الرئيسية = خروج من التطبيق؛ فتحه لاحقًا يُعدّ فتحًا جديدًا
+        if (pkg == "com.miui.home" || pkg == "com.android.launcher3" || pkg == "com.mi.android.globallauncher") {
+            lastSeen = null
+            candidate = null
+            return
+        }
         if (pkg == packageName || pkg in ignored ||
             pkg.startsWith("com.android.systemui") || pkg.contains("inputmethod") ||
             pkg.startsWith("com.miui.") && pkg != "com.miui.player" && pkg != "com.miui.gallery"
@@ -107,7 +116,10 @@ class TouchpadService : AccessibilityService() {
         // نوافذ الحوارات والقوائم والعناصر ليست تطبيقًا فتحه المستخدم
         if (cls.contains("Dialog") || cls.contains("Popup") || cls.contains("Toast")) return
         lastApp = pkg
-        if (!isFollowEnabled(this)) return
+        // أحداث التطبيق نفسه المتكررة (تنقّل بين شاشاته) لا تُعدّ فتحًا جديدًا
+        val isSwitch = pkg != lastSeen
+        lastSeen = pkg
+        if (!isFollowEnabled(this) || !isSwitch) return
         // لا ننقل إلا إن بقي التطبيق في المقدمة فعلًا بعد لحظة (يستبعد النوافذ العابرة)
         // أحداث التطبيق المنقول نفسه على الشاشة الخارجية لا تُعدّ فتحًا جديدًا
         if (pkg == lastFollowed && System.currentTimeMillis() - lastFollowAt < 20000) return
