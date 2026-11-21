@@ -89,7 +89,7 @@ class MainActivity : Activity() {
             setOnClickListener { showAppPicker() }
         })
         root.addView(Button(this).apply {
-            text = "وضع الألعاب: لمس متعدد الأصابع بلا تأخير (يتطلب Shizuku)"
+            text = "فتح شاشة العرض: لمس مباشر متعدد الأصابع بملء الشاشة (يتطلب Shizuku)"
             setOnClickListener { startActivity(Intent(this@MainActivity, GameActivity::class.java)) }
         })
         root.addView(Button(this).apply {

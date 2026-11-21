@@ -60,6 +60,7 @@ class GameActivity : Activity() {
     private var tabletMode = true
     private var appliedW = 0
     private var appliedH = 0
+    private var nativeChecked = false
 
     private var surface: Surface? = null
     private var surfW = 0
@@ -138,7 +139,8 @@ class GameActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        tabletMode = prefs.getBoolean("tablet_layout", true)
+        // الافتراضي: الشاشة الخارجية بحجمها الكامل الأصلي (بدون أشرطة سوداء)
+        tabletMode = prefs.getBoolean("tablet_layout_v2", false)
 
         val root = FrameLayout(this).apply { setBackgroundColor(0xFF000000.toInt()) }
         container = FrameLayout(this)
@@ -269,6 +271,7 @@ class GameActivity : Activity() {
             if (RemoteClient.remote != null) {
                 tryMirror()
                 applyTabletLayout()
+                ensureNativeSize()
             } else {
                 mirrorMsg = "انقطع الاتصال بالخدمة"
                 handler.postDelayed({ if (resumed) refreshShizuku() }, 1000)
@@ -276,6 +279,7 @@ class GameActivity : Activity() {
             render()
         }
         ensureView()
+        ensureNativeSize()
         refreshShizuku()
         handler.post(poll)
     }
@@ -355,7 +359,7 @@ class GameActivity : Activity() {
         appliedW = 0
         appliedH = 0
         val v = GameView(this, extW, extH, displayId)
-        v.fill = tabletMode
+        v.fill = true // السطح يملأ شاشة التابلت دائمًا، والمعاينة تتمدد لتملأه
         v.onSurface = { s, w, h ->
             val same = surface === s && surfW == w && surfH == h
             surface = s
@@ -395,13 +399,15 @@ class GameActivity : Activity() {
     private fun applyTabletLayout() {
         if (!tabletMode) return
         val r = RemoteClient.remote ?: return
-        if (surfW <= 0 || surfH <= 0 || physW <= 0 || physH <= 0 || displayId < 0) return
+        val vw = gameView?.width ?: 0
+        val vh = gameView?.height ?: 0
+        if (vw <= 0 || vh <= 0 || physW <= 0 || physH <= 0 || displayId < 0) return
 
-        var tw = physH * surfW / surfH
+        var tw = physH * vw / vh
         var th = physH
         if (tw > physW) {
             tw = physW
-            th = physW * surfH / surfW
+            th = physW * vh / vw
         }
         tw = tw and 1.inv()
         th = th and 1.inv()
@@ -424,6 +430,17 @@ class GameActivity : Activity() {
                 render()
             }
         }.start()
+    }
+
+    /**
+     * إن كانت الشاشة الخارجية ما تزال بحجم مغيّر من تشغيل سابق لـ«تخطيط التابلت»،
+     * نعيدها لحجمها الأصلي الكامل (مرة واحدة في كل جلسة).
+     */
+    private fun ensureNativeSize() {
+        if (tabletMode || nativeChecked) return
+        if (RemoteClient.remote == null || physW <= 0 || physH <= 0) return
+        nativeChecked = true
+        if (extW != physW || extH != physH) resetDisplaySize()
     }
 
     private fun afterSizeChange() {
@@ -469,9 +486,8 @@ class GameActivity : Activity() {
 
     private fun toggleTablet() {
         tabletMode = !tabletMode
-        prefs.edit().putBoolean("tablet_layout", tabletMode).apply()
+        prefs.edit().putBoolean("tablet_layout_v2", tabletMode).apply()
         updateTabletButton()
-        gameView?.fill = tabletMode
         if (tabletMode) applyTabletLayout() else resetDisplaySize()
     }
 
@@ -616,12 +632,24 @@ class GameView(
 
     init {
         holder.addCallback(this)
+        updateBuffer()
+    }
+
+    /**
+     * نثبّت حجم مخزن الصورة بنسبة الشاشة الخارجية (بحد أقصى 1920 عرضًا) كي تُنسخ كاملة،
+     * ثم يمدّها SurfaceView لتملأ السطح كله بلا أشرطة سوداء.
+     */
+    private fun updateBuffer() {
+        val bw = min(extW, 1920)
+        val bh = (bw.toLong() * extH / extW).toInt()
+        holder.setFixedSize(bw, bh)
     }
 
     fun setExt(w: Int, h: Int) {
         if (w == extW && h == extH) return
         extW = w
         extH = h
+        updateBuffer()
         if (!fill) requestLayout()
     }
 
