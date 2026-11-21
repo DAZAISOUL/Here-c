@@ -68,7 +68,21 @@ class TouchpadService : AccessibilityService() {
         refreshDisplay()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    /** آخر تطبيق ظهر في المقدمة (يُستثنى تطبيقنا والنظام)، لاستعماله في «نقل آخر تطبيق». */
+    @Volatile
+    var lastApp: String? = null
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val pkg = event.packageName?.toString() ?: return
+        if (pkg == packageName || pkg == "android" ||
+            pkg.startsWith("com.android.systemui") ||
+            pkg == "com.miui.home" || pkg == "com.android.launcher3" ||
+            pkg == "com.mi.android.globallauncher" || pkg == "moe.shizuku.privileged.api" ||
+            pkg.contains("inputmethod")
+        ) return
+        lastApp = pkg
+    }
 
     override fun onInterrupt() {}
 

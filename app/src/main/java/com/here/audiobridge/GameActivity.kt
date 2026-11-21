@@ -179,6 +179,7 @@ class GameActivity : Activity() {
         }
 
         val row1 = row(
+            "آخر تطبيق ← الشاشة" to { sendLastApp() },
             "رجوع" to { key(KeyEvent.KEYCODE_BACK) },
             "الرئيسية" to { goMainMenu() },
             "الأخيرة" to { key(KeyEvent.KEYCODE_APP_SWITCH) },
@@ -493,6 +494,45 @@ class GameActivity : Activity() {
 
     private fun updateTabletButton() {
         tabletButton.text = if (tabletMode) "تخطيط التابلت: تشغيل" else "تخطيط التابلت: إيقاف"
+    }
+
+    // ---------- نقل آخر تطبيق ----------
+
+    /** أول حزمة في قائمة الأخيرة ليست تطبيقنا ولا الشاشة الرئيسية ولا النظام. */
+    private fun pickLastPackage(dump: String): String? {
+        val skip = setOf(
+            packageName, "android", "com.miui.home", "com.android.launcher3",
+            "com.mi.android.globallauncher", "moe.shizuku.privileged.api"
+        )
+        val re = Regex("(?:A=\\d+:|realActivity=)([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)")
+        for (m in re.findAll(dump)) {
+            val p = m.groupValues[1]
+            if (p !in skip && !p.startsWith("com.android.systemui") && !p.contains("inputmethod")) return p
+        }
+        return null
+    }
+
+    /** يعرض آخر تطبيق استخدمته على الشاشة الخارجية بضغطة واحدة، دون اختياره من قائمة. */
+    private fun sendLastApp() {
+        val r = RemoteClient.remote
+        Thread {
+            var pkg: String? = null
+            if (r != null) {
+                try {
+                    pkg = pickLastPackage(r.shell("dumpsys activity recents"))
+                } catch (_: Throwable) {
+                }
+            }
+            if (pkg == null) pkg = TouchpadService.instance?.lastApp
+            runOnUiThread {
+                if (pkg == null) {
+                    Toast.makeText(this, "لم أجد تطبيقًا سابقًا. افتح التطبيق على التابلت ثم ارجع", Toast.LENGTH_LONG).show()
+                    return@runOnUiThread
+                }
+                val msg = ExternalLauncher.launch(this, packageManager.getLaunchIntentForPackage(pkg))
+                Toast.makeText(this, "$msg\n$pkg", Toast.LENGTH_LONG).show()
+            }
+        }.start()
     }
 
     // ---------- الرئيسية ----------

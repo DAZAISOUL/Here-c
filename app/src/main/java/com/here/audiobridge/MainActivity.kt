@@ -89,6 +89,18 @@ class MainActivity : Activity() {
             setOnClickListener { showAppPicker() }
         })
         root.addView(Button(this).apply {
+            text = "فتح آخر تطبيق استخدمته على الشاشة الخارجية مباشرة"
+            setOnClickListener {
+                val pkg = TouchpadService.instance?.lastApp
+                if (pkg == null) {
+                    statusView.text = "لا يوجد تطبيق سابق. فعّل «جسر الصوت» في إمكانية الوصول، " +
+                        "افتح التطبيق على التابلت ثم ارجع. أو استعمل زر «آخر تطبيق» داخل وضع العرض."
+                } else {
+                    launchOnExternal(packageManager.getLaunchIntentForPackage(pkg))
+                }
+            }
+        })
+        root.addView(Button(this).apply {
             text = "فتح شاشة العرض: لمس مباشر متعدد الأصابع بملء الشاشة (يتطلب Shizuku)"
             setOnClickListener { startActivity(Intent(this@MainActivity, GameActivity::class.java)) }
         })
