@@ -164,9 +164,9 @@ class GameActivity : Activity() {
         )
 
         statusView = TextView(this).apply {
-            setTextColor(0xFFBDC1C6.toInt())
+            setTextColor(0xFFBDC8DA.toInt())
             textSize = 12f
-            setPadding(16, 6, 16, 6)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
         }
 
         fun row(vararg items: Pair<String, () -> Unit>): LinearLayout {
@@ -240,9 +240,16 @@ class GameActivity : Activity() {
             addView(switcherBox)
         }
 
+        // ألوان حسب الوظيفة: تنقّل، صوت/معاينة، شاشة، تسجيل/ربط
+        styleRow(row1, Ui.BLUE)
+        styleRow(row2, Ui.TEAL)
+        styleRow(row3, Ui.AMBER)
+        styleRow(row4, Ui.VIOLET)
+
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(0xE6202124.toInt())
+            setPadding(dp(8), dp(6), dp(8), dp(8))
+            background = Ui.rounded(0xF20B1020.toInt(), dp(20).toFloat(), Ui.withAlpha(Ui.TEAL, 90), dp(1))
             addView(statusView)
             addView(row1)
             addView(row2)
@@ -693,6 +700,16 @@ class GameActivity : Activity() {
     override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
         if (mapper.handleMotion(e)) return true
         return super.dispatchGenericMotionEvent(e)
+    }
+
+    private fun styleRow(r: LinearLayout, color: Int) {
+        for (i in 0 until r.childCount) {
+            val b = r.getChildAt(i) as? Button ?: continue
+            Ui.styleButton(b, color, false, 12)
+            b.textSize = 12.5f
+            b.setPadding(dp(4), dp(10), dp(4), dp(10))
+            (b.layoutParams as? LinearLayout.LayoutParams)?.setMargins(dp(3), dp(3), dp(3), dp(3))
+        }
     }
 
     private fun updateMapperButton() {
