@@ -89,6 +89,41 @@ class AudioBridgeService : Service() {
             return gain
         }
 
+        // ---- تضخيم خاص بكل تطبيق ----
+        private const val KEY_APP_GAINS = "app_gains"
+
+        @Volatile
+        private var appGains: Map<String, Float> = emptyMap()
+
+        fun loadAppGains(ctx: Context): Map<String, Float> {
+            val m = HashMap<String, Float>()
+            try {
+                val o = org.json.JSONObject(
+                    ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_APP_GAINS, "{}")!!
+                )
+                for (k in o.keys()) m[k] = o.getDouble(k).toFloat().coerceIn(MIN_GAIN, MAX_GAIN)
+            } catch (_: Exception) {
+            }
+            appGains = m
+            return m
+        }
+
+        /** v = null يحذف التضخيم الخاص بالتطبيق. */
+        fun setAppGain(ctx: Context, pkg: String, v: Float?) {
+            val m = HashMap(loadAppGains(ctx))
+            if (v == null) m.remove(pkg) else m[pkg] = v.coerceIn(MIN_GAIN, MAX_GAIN)
+            val o = org.json.JSONObject()
+            for ((k, g) in m) o.put(k, g.toDouble())
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_APP_GAINS, o.toString()).apply()
+            appGains = m
+        }
+
+        /** التضخيم الفعلي: الخاص بالتطبيق الحالي إن وُجد وإلا العام. */
+        fun effectiveGain(): Float {
+            val pkg = TouchpadService.instance?.lastApp
+            return (if (pkg != null) appGains[pkg] else null) ?: gain
+        }
+
         fun setGain(ctx: Context, v: Float) {
             gain = v.coerceIn(MIN_GAIN, MAX_GAIN)
             ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -132,6 +167,7 @@ class AudioBridgeService : Service() {
         super.onCreate()
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         loadGain(this)
+        loadAppGains(this)
         reroute = { mainHandler.post { reapplyRoute() } }
     }
 
@@ -235,7 +271,7 @@ class AudioBridgeService : Service() {
             while (active) {
                 val n = rec.read(buffer, 0, buffer.size)
                 if (n > 0) {
-                    val g = gain
+                    val g = effectiveGain()
                     if (g != 1.0f) {
                         var i = 0
                         while (i + 1 < n) {

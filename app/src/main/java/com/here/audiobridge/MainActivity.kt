@@ -156,6 +156,7 @@ class MainActivity : Activity() {
         })
         audio.addView(gainLabel)
         audio.addView(gainBar)
+        audio.addView(btn("تضخيم خاص بكل تطبيق") { showAppGains(gainBar) })
         root.addView(audio)
 
         // العرض
@@ -199,6 +200,9 @@ class MainActivity : Activity() {
             } else {
                 startActivity(Intent(this, TouchpadActivity::class.java))
             }
+        })
+        tools.addView(btn("ربط اليد والكيبورد والماوس باللمس") {
+            startActivity(Intent(this, MapperActivity::class.java))
         })
         tools.addView(btn("تشخيص المشاكل (يفحص كل شيء ويقترح الحل)") {
             startActivity(Intent(this, DiagnosticsActivity::class.java))
@@ -334,6 +338,26 @@ class MainActivity : Activity() {
     /** يفتح النشاط على الشاشة الخارجية إن ظهرت كشاشة مستقلة (وضع التمديد/سطح المكتب). */
     private fun launchOnExternal(intent: Intent?) {
         statusView.text = ExternalLauncher.launch(this, intent)
+    }
+
+    /** تضخيم محفوظ لكل تطبيق: يُطبَّق تلقائيًا عند فتح ذلك التطبيق. */
+    private fun showAppGains(bar: SeekBar) {
+        val saved = AudioBridgeService.loadAppGains(this).toList().sortedBy { it.first }
+        val items = ArrayList<String>()
+        items += "+ إضافة تطبيق بمستوى الشريط الحالي (${bar.progress + 50}%)"
+        for ((pkg, g) in saved) items += "${AppPicker.label(this, pkg)} — ${(g * 100).toInt()}%  (اضغط للحذف)"
+        AlertDialog.Builder(this).setTitle("التضخيم لكل تطبيق")
+            .setItems(items.toTypedArray()) { _, i ->
+                if (i == 0) {
+                    AppPicker.pick(this, "اختر التطبيق") { pkg ->
+                        AudioBridgeService.setAppGain(this, pkg, (bar.progress + 50) / 100f)
+                        statusView.text = "حُفظ ${bar.progress + 50}% لـ ${AppPicker.label(this, pkg)}. " +
+                            "يتطلب تفعيل «جسر الصوت» في إمكانية الوصول لمعرفة التطبيق الحالي."
+                    }
+                } else {
+                    AudioBridgeService.setAppGain(this, saved[i - 1].first, null)
+                }
+            }.setNegativeButton("إغلاق", null).show()
     }
 
     private fun showAppPicker() {

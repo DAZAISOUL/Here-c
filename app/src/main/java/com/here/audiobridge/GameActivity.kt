@@ -24,6 +24,8 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -50,6 +52,16 @@ class GameActivity : Activity() {
     private lateinit var panel: LinearLayout
     private lateinit var statusView: TextView
     private lateinit var tabletButton: Button
+    private lateinit var mapperButton: Button
+    private lateinit var recordButton: Button
+    private lateinit var playButton: Button
+    private lateinit var repeatButton: Button
+    private lateinit var mouseButton: Button
+    private lateinit var switcherBox: LinearLayout
+    private var macroPlayer: MacroPlayer? = null
+    private var captured = false
+    private var pollTick = 0
+    private val mapper by lazy { InputMapper(this, { gameView?.hub }, { Point(extW, extH) }) }
 
     private var gameView: GameView? = null
     private var displayId = -1
@@ -104,6 +116,7 @@ class GameActivity : Activity() {
                 }
             }
             render()
+            if (panel.visibility == View.VISIBLE && ++pollTick % 4 == 0) refreshSwitcher()
             handler.postDelayed(this, 1500)
         }
     }
@@ -201,10 +214,31 @@ class GameActivity : Activity() {
         )
         val row3 = row(
             "تخطيط التابلت" to { toggleTablet() },
+            "الربط: متوقف" to { toggleMapper() },
             "إخفاء اللوحة" to { panel.visibility = View.GONE }
         )
         tabletButton = row3.getChildAt(0) as Button
+        mapperButton = row3.getChildAt(1) as Button
         updateTabletButton()
+        updateMapperButton()
+
+        val row4 = row(
+            "تسجيل ●" to { toggleRecord() },
+            "تشغيل ▶" to { togglePlay() },
+            "تكرار: متوقف" to { toggleRepeat() },
+            "تعديل الربط" to { startActivity(Intent(this, MapperActivity::class.java)) },
+            "التقاط الماوس" to { toggleCapture() }
+        )
+        recordButton = row4.getChildAt(0) as Button
+        playButton = row4.getChildAt(1) as Button
+        repeatButton = row4.getChildAt(2) as Button
+        mouseButton = row4.getChildAt(4) as Button
+
+        switcherBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val switcher = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(switcherBox)
+        }
 
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -213,6 +247,8 @@ class GameActivity : Activity() {
             addView(row1)
             addView(row2)
             addView(row3)
+            addView(row4)
+            addView(switcher)
         }
         root.addView(
             panel,
@@ -229,6 +265,7 @@ class GameActivity : Activity() {
             alpha = 0.55f
             setOnClickListener {
                 panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                if (panel.visibility == View.VISIBLE) refreshSwitcher()
             }
         }
         root.addView(toggle, FrameLayout.LayoutParams(dp(56), dp(40), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
@@ -266,6 +303,8 @@ class GameActivity : Activity() {
     override fun onResume() {
         super.onResume()
         TouchpadService.instance?.setCursorVisible(false) // لا مؤشر في وضع اللمس
+        mapper.reload()
+        updateMapperButton()
         resumed = true
         RemoteClient.onChanged = {
             mirrorOn = false
@@ -274,6 +313,7 @@ class GameActivity : Activity() {
                 tryMirror()
                 applyTabletLayout()
                 ensureNativeSize()
+                refreshSwitcher()
             } else {
                 mirrorMsg = "انقطع الاتصال بالخدمة"
                 handler.postDelayed({ if (resumed) refreshShizuku() }, 1000)
@@ -287,6 +327,9 @@ class GameActivity : Activity() {
     }
 
     override fun onPause() {
+        mapper.releaseAll()
+        gameView?.hub?.cancelAll()
+        macroPlayer?.stop()
         resumed = false
         handler.removeCallbacks(poll)
         RemoteClient.onChanged = null
@@ -640,6 +683,138 @@ class GameActivity : Activity() {
         lastFrame = null
     }
 
+    // ---------- الربط: يد/كيبورد/ماوس ----------
+
+    override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (mapper.handleKey(e)) return true
+        return super.dispatchKeyEvent(e)
+    }
+
+    override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
+        if (mapper.handleMotion(e)) return true
+        return super.dispatchGenericMotionEvent(e)
+    }
+
+    private fun updateMapperButton() {
+        mapperButton.text = if (Mapper.enabled(this)) "الربط: مفعّل ✓" else "الربط: متوقف"
+    }
+
+    private fun toggleMapper() {
+        Mapper.setEnabled(this, !Mapper.enabled(this))
+        mapper.reload()
+        updateMapperButton()
+        if (Mapper.enabled(this) && Mapper.active(this).items.isEmpty()) {
+            Toast.makeText(this, "لا توجد أزرار مربوطة بعد. اضغط «تعديل الربط».", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun toggleCapture() {
+        val v = gameView ?: return
+        if (captured) {
+            v.releasePointerCapture()
+        } else {
+            v.isFocusable = true
+            v.isFocusableInTouchMode = true
+            v.requestFocus()
+            v.setOnCapturedPointerListener { _, ev -> mapper.handleCaptured(ev) }
+            v.requestPointerCapture()
+        }
+    }
+
+    override fun onPointerCaptureChanged(hasCapture: Boolean) {
+        super.onPointerCaptureChanged(hasCapture)
+        captured = hasCapture
+        mouseButton.text = if (hasCapture) "تحرير الماوس" else "التقاط الماوس"
+    }
+
+    // ---------- تسجيل الحركات ----------
+
+    private fun macro(): MacroPlayer = macroPlayer ?: MacroPlayer(displayId).also {
+        it.macro = Macro.decode(prefs.getString("macro", null))
+        macroPlayer = it
+    }
+
+    private fun toggleRecord() {
+        val hub = gameView?.hub ?: return
+        val mp = macro()
+        if (mp.recording) {
+            mp.stopRecording(hub)
+            prefs.edit().putString("macro", mp.macro.encode()).apply()
+            recordButton.text = "تسجيل ●"
+            Toast.makeText(this, "حُفظ التسجيل (${mp.macro.events.size} حدث)", Toast.LENGTH_SHORT).show()
+        } else {
+            if (mp.playing) mp.stop()
+            mp.startRecording(hub)
+            recordButton.text = "إيقاف التسجيل ■"
+            Toast.makeText(this, "يسجّل لمساتك الآن…", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun togglePlay() {
+        val mp = macro()
+        if (mp.playing) {
+            mp.stop()
+            playButton.text = "تشغيل ▶"
+            return
+        }
+        if (mp.macro.events.isEmpty()) {
+            Toast.makeText(this, "لا يوجد تسجيل. اضغط «تسجيل» ثم نفّذ الحركات.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        playButton.text = "إيقاف ■"
+        mp.play { runOnUiThread { playButton.text = "تشغيل ▶" } }
+    }
+
+    private fun toggleRepeat() {
+        val mp = macro()
+        mp.repeat = !mp.repeat
+        repeatButton.text = if (mp.repeat) "تكرار: مفعّل" else "تكرار: متوقف"
+    }
+
+    // ---------- شريط التبديل السريع ----------
+
+    private fun refreshSwitcher() {
+        val r = RemoteClient.remote ?: return
+        val me = packageName
+        Thread {
+            val dump = try {
+                r.shell("dumpsys activity recents")
+            } catch (_: Throwable) {
+                ""
+            }
+            val skip = setOf(
+                me, "android", "com.miui.home", "com.android.launcher3", "com.mi.android.globallauncher",
+                "moe.shizuku.privileged.api"
+            )
+            val pkgs = LinkedHashSet<String>()
+            for (m in Regex("A=\\d+:([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)").findAll(dump)) {
+                val p = m.groupValues[1]
+                if (p in skip || p.startsWith("com.android.systemui") || p.contains("inputmethod")) continue
+                if (packageManager.getLaunchIntentForPackage(p) == null) continue
+                pkgs += p
+                if (pkgs.size >= 8) break
+            }
+            runOnUiThread {
+                switcherBox.removeAllViews()
+                for (p in pkgs) {
+                    val ic = AppPicker.icon(this, p) ?: continue
+                    switcherBox.addView(
+                        ImageButton(this).apply {
+                            setImageDrawable(ic)
+                            background = null
+                            setPadding(dp(8), dp(4), dp(8), dp(4))
+                            setOnClickListener {
+                                ExternalLauncher.launch(this@GameActivity, packageManager.getLaunchIntentForPackage(p))
+                                handler.postDelayed({ refreshSwitcher() }, 1500)
+                            }
+                        },
+                        LinearLayout.LayoutParams(dp(56), dp(48))
+                    )
+                }
+            }
+        }.start()
+    }
+
     // ---------- أخرى ----------
 
     private fun changeGain(delta: Float) {
@@ -739,16 +914,30 @@ class GameView(
         onGone?.invoke()
     }
 
+    /** مركز اللمس الموحّد: أصابعك + نقاط الربط الافتراضية. */
+    val hub = TouchHub(displayId)
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val r = RemoteClient.remote ?: return true
+        if (RemoteClient.remote == null) return true
         parent?.requestDisallowInterceptTouchEvent(true)
-        val n = min(e.pointerCount, 16)
-        val ids = IntArray(n) { e.getPointerId(it) }
-        val xs = FloatArray(n) { (e.getX(it) / width).coerceIn(0f, 1f) * (extW - 1) }
-        val ys = FloatArray(n) { (e.getY(it) / height).coerceIn(0f, 1f) * (extH - 1) }
-        try {
-            r.touch(e.action, displayId, ids, xs, ys, e.downTime)
-        } catch (_: Throwable) {
+        fun px(i: Int) = (e.getX(i) / width).coerceIn(0f, 1f) * (extW - 1)
+        fun py(i: Int) = (e.getY(i) / height).coerceIn(0f, 1f) * (extH - 1)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> hub.down(e.getPointerId(0), px(0), py(0))
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val i = e.actionIndex
+                hub.down(e.getPointerId(i), px(i), py(i))
+            }
+            MotionEvent.ACTION_MOVE -> {
+                for (i in 0 until min(e.pointerCount, 16)) hub.set(e.getPointerId(i), px(i), py(i))
+                hub.flushMove()
+            }
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
+                val i = e.actionIndex
+                hub.set(e.getPointerId(i), px(i), py(i))
+                hub.up(e.getPointerId(i))
+            }
+            MotionEvent.ACTION_CANCEL -> hub.cancelAll()
         }
         return true
     }
