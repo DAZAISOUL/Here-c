@@ -133,7 +133,7 @@ class WorkspaceActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44))
                     .apply { marginEnd = dp(8) }
                 setOnClickListener {
-                    layout = l
+                    this@WorkspaceActivity.layout = l
                     renderChips()
                     slotsView.invalidate()
                 }
