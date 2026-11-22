@@ -144,6 +144,16 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(sb: SeekBar) {}
             })
         }
+        fun outLabel() = when (AudioBridgeService.loadOut(this)) {
+            "speaker" -> "مخرج الصوت: سماعة التابلت دائمًا"
+            else -> "مخرج الصوت: تلقائي (سماعة سلكية/USB إن وُجدت)"
+        }
+        audio.addView(btn(outLabel()) { b ->
+            AudioBridgeService.setOut(
+                this, if (AudioBridgeService.loadOut(this) == "speaker") "auto" else "speaker"
+            )
+            b.text = outLabel()
+        })
         audio.addView(gainLabel)
         audio.addView(gainBar)
         root.addView(audio)

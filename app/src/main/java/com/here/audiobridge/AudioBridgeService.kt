@@ -64,6 +64,20 @@ class AudioBridgeService : Service() {
         const val MAX_GAIN = 6.0f
         private const val PREFS = "audiobridge"
         private const val KEY_GAIN = "gain"
+        private const val KEY_OUT = "output"
+
+        /** يُستدعى لإعادة توجيه الصوت فور تغيير المخرج من الواجهة. */
+        @Volatile
+        var reroute: (() -> Unit)? = null
+
+        /** auto = سماعة سلكية/USB إن وُجدت وإلا سماعة التابلت، speaker = التابلت دائمًا، wired = السلكية. */
+        fun loadOut(ctx: Context): String =
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_OUT, "auto") ?: "auto"
+
+        fun setOut(ctx: Context, v: String) {
+            ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_OUT, v).apply()
+            reroute?.invoke()
+        }
 
         @Volatile
         var gain = 2.0f
@@ -101,10 +115,10 @@ class AudioBridgeService : Service() {
 
     private val routingListener = AudioTrack.OnRoutingChangedListener { t ->
         val routed = t.routedDevice
-        val speaker = findSpeaker()
-        if (routed != null && speaker != null && routed.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
-            // النظام وجّه الصوت إلى جهاز آخر، نعيد طلب السماعة المدمجة
-            t.setPreferredDevice(speaker)
+        val target = findTarget()
+        if (routed != null && target != null && routed.type != target.type) {
+            // النظام وجّه الصوت إلى جهاز آخر (مثل HDMI)، نعيد طلب المخرج المختار
+            t.setPreferredDevice(target)
         }
         updateStatus()
     }
@@ -118,6 +132,7 @@ class AudioBridgeService : Service() {
         super.onCreate()
         audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         loadGain(this)
+        reroute = { mainHandler.post { reapplyRoute() } }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -202,7 +217,7 @@ class AudioBridgeService : Service() {
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
 
-        findSpeaker()?.let { trk.setPreferredDevice(it) }
+        findTarget()?.let { trk.setPreferredDevice(it) }
         trk.addOnRoutingChangedListener(routingListener, mainHandler)
         audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler)
 
@@ -240,13 +255,22 @@ class AudioBridgeService : Service() {
         }, "audio-bridge").also { it.start() }
     }
 
-    private fun findSpeaker(): AudioDeviceInfo? =
-        audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    private fun findTarget(): AudioDeviceInfo? {
+        val outs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+        val speaker = outs.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        val wired = outs.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_DEVICE
+        }
+        return when (loadOut(this)) {
+            "speaker" -> speaker
+            else -> wired ?: speaker
+        }
+    }
 
     private fun reapplyRoute() {
         val t = track ?: return
-        findSpeaker()?.let { t.setPreferredDevice(it) }
+        findTarget()?.let { t.setPreferredDevice(it) }
         updateStatus()
     }
 
@@ -261,7 +285,7 @@ class AudioBridgeService : Service() {
         null -> "غير معروف بعد"
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "سماعة التابلت ✔"
         AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI ✘ (النظام تجاهل الطلب)"
-        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "USB"
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "سماعة USB ✔"
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "سماعة سلكية"
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "بلوتوث"
         else -> "جهاز آخر (نوع ${d.type})"
@@ -300,6 +324,7 @@ class AudioBridgeService : Service() {
     }
 
     override fun onDestroy() {
+        reroute = null
         if (active) shutdown("متوقف")
         super.onDestroy()
     }
