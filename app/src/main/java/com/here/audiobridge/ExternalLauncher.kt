@@ -57,6 +57,49 @@ object ExternalLauncher {
         }
     }
 
+    private fun taskIdFor(dump: String, pkg: String): Int? =
+        Regex("#(\\d+)[^}\\n]*?A=\\d+:" + Regex.escape(pkg)).find(dump)?.groupValues?.get(1)?.toIntOrNull()
+
+    /**
+     * فتح تطبيق في موضع جزئي (تقسيم الشاشة). عبر Shizuku نبدأه بوضع النوافذ الحرّة
+     * ثم نضبط حدود مهمّته بـ am task resize؛ وبدونه نعود للطريقة العادية.
+     */
+    fun launchSlot(ctx: Context, intent: Intent?, frac: RectF?, done: (String) -> Unit = {}) {
+        val r = RemoteClient.remote
+        val ext = externalDisplay(ctx)
+        val comp = intent?.component
+        if (intent == null || frac == null || Layouts.isFull(frac) || r == null || ext == null || comp == null) {
+            done(launch(ctx, intent, frac))
+            return
+        }
+        val p = Point()
+        @Suppress("DEPRECATION")
+        ext.getRealSize(p)
+        val b = Layouts.bounds(frac, p.x, p.y)
+        val pkg = comp.packageName
+        Thread {
+            val msg = try {
+                r.shell("am start --display ${ext.displayId} --windowingMode 5 -n ${comp.flattenToShortString()}")
+                var id: Int? = null
+                for (i in 0 until 8) {
+                    Thread.sleep(450)
+                    id = taskIdFor(r.shell("dumpsys activity recents"), pkg)
+                    if (id != null) break
+                }
+                if (id == null) {
+                    "فُتح $pkg لكن لم أجد مهمّته لضبط موضعها"
+                } else {
+                    r.shell("am task resize $id ${b.left} ${b.top} ${b.right} ${b.bottom}")
+                    lastPkg = pkg
+                    "وُضع $pkg في الموضع المحدد"
+                }
+            } catch (t: Throwable) {
+                "تعذّر التقسيم: ${t.message}"
+            }
+            done(msg)
+        }.start()
+    }
+
     fun showPicker(activity: Activity, onResult: (String) -> Unit) {
         val pm = activity.packageManager
         val apps = pm.queryIntentActivities(

@@ -33,6 +33,10 @@
         </activity>
 
         <activity
+            android:name=".DiagnosticsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".WorkspaceActivity"
             android:exported="false" />
 

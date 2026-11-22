@@ -154,8 +154,10 @@ class WorkspaceActivity : Activity() {
             val pkg = pkgs[i] ?: return@forEachIndexed
             val intent = packageManager.getLaunchIntentForPackage(pkg) ?: return@forEachIndexed
             n++
-            handler.postDelayed({ ExternalLauncher.launch(this, intent, frac) }, delay)
-            delay += 700
+            handler.postDelayed({
+                ExternalLauncher.launchSlot(this, intent, frac) { m -> runOnUiThread { status.text = m } }
+            }, delay)
+            delay += 1500
         }
         status.text = if (n == 0) "اختر تطبيقًا واحدًا على الأقل" else "جارٍ فتح $n تطبيق…"
     }

@@ -146,7 +146,7 @@ class TouchpadService : AccessibilityService() {
             .getBoolean("tablet_layout_v3", true)
         val ext = ExternalLauncher.externalDisplay(this)
         if (r == null || !tablet || ext == null) {
-            ExternalLauncher.launch(this, intent, frac)
+            ExternalLauncher.launchSlot(this, intent, frac)
             return
         }
         val tab = Point()
@@ -178,7 +178,7 @@ class TouchpadService : AccessibilityService() {
                 r.shell("wm size ${tw}x${th} -d $did")
             } catch (_: Throwable) {
             }
-            handler.postDelayed({ ExternalLauncher.launch(this, intent, frac) }, 350)
+            handler.postDelayed({ ExternalLauncher.launchSlot(this, intent, frac) }, 350)
         }.start()
     }
 

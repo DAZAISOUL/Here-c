@@ -200,6 +200,9 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, TouchpadActivity::class.java))
             }
         })
+        tools.addView(btn("تشخيص المشاكل (يفحص كل شيء ويقترح الحل)") {
+            startActivity(Intent(this, DiagnosticsActivity::class.java))
+        })
         tools.addView(btn("فتح يوتيوب على الشاشة الخارجية") {
             launchOnExternal(packageManager.getLaunchIntentForPackage("com.google.android.youtube"))
         })
@@ -235,9 +238,16 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(18), dp(4), 0)
         })
 
+        // يتكيّف مع كل الشاشات: عرض أقصى مريح على الشاشات الكبيرة، وكامل العرض على الهواتف
+        val maxW = dp(640)
+        val screenW = resources.displayMetrics.widthPixels
         setContentView(ScrollView(this).apply {
             setBackgroundColor(BG)
-            addView(root)
+            addView(
+                root,
+                android.widget.FrameLayout.LayoutParams(minOf(maxW, screenW), ViewGroup.LayoutParams.WRAP_CONTENT)
+                    .apply { gravity = Gravity.CENTER_HORIZONTAL }
+            )
         })
     }
 
