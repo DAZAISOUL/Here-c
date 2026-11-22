@@ -16,7 +16,12 @@ import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.ViewGroup
 import android.widget.Button
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.SeekBar
@@ -33,39 +38,97 @@ class MainActivity : Activity() {
     private lateinit var toggle: Button
     private lateinit var displayView: TextView
 
+    private val BG = Color.parseColor("#0E1320")
+    private val CARD = Color.parseColor("#151C2E")
+    private val TEAL = Color.parseColor("#2DD4BF")
+    private val MUTED = 0xFF9AA7BD.toInt()
+
+    private fun card(title: String, sub: String? = null): LinearLayout {
+        val c = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(14), dp(16), dp(16))
+            background = GradientDrawable().apply { setColor(CARD); cornerRadius = dp(20).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+        c.addView(TextView(this).apply {
+            text = title
+            textSize = 17f
+            setTextColor(Color.WHITE)
+            setTypeface(typeface, Typeface.BOLD)
+        })
+        if (sub != null) c.addView(TextView(this).apply {
+            text = sub
+            textSize = 13f
+            setTextColor(MUTED)
+            setPadding(0, dp(2), 0, dp(4))
+        })
+        return c
+    }
+
+    private fun btn(label: String, accent: Boolean = false, onClick: (Button) -> Unit): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 15f
+            stateListAnimator = null
+            setTextColor(if (accent) Color.parseColor("#04302B") else Color.WHITE)
+            background = GradientDrawable().apply {
+                cornerRadius = dp(14).toFloat()
+                setColor(if (accent) TEAL else Color.parseColor("#1F2A44"))
+            }
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(8) }
+            setOnClickListener { onClick(this) }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = BG
+        window.navigationBarColor = BG
 
-        val pad = dp(20)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad * 2, pad, pad)
-            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(16), dp(36), dp(16), dp(28))
+            setBackgroundColor(BG)
         }
 
-        root.addView(TextView(this).apply {
-            text = "جسر الصوت"
-            textSize = 28f
-            gravity = Gravity.CENTER
+        // الرأس: الشعار والعنوان
+        root.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.ic_logo)
+                layoutParams = LinearLayout.LayoutParams(dp(64), dp(64))
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), 0, 0, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = "جسر الصوت"
+                    textSize = 26f
+                    setTextColor(Color.WHITE)
+                    setTypeface(typeface, Typeface.BOLD)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "الصورة على الشاشة الكبيرة والصوت من التابلت"
+                    textSize = 13f
+                    setTextColor(MUTED)
+                })
+            })
         })
 
-        root.addView(TextView(this).apply {
-            text = "يحوّل صوت التطبيقات إلى سماعات التابلت بينما الصورة على الشاشة الخارجية."
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(24))
-        })
-
-        toggle = Button(this).apply {
-            textSize = 18f
-            setOnClickListener { onToggle() }
-        }
-        root.addView(toggle)
-
+        // الصوت
+        val audio = card("الصوت", "يحوّل صوت التطبيقات إلى سماعات التابلت.")
+        toggle = btn("تشغيل", true) { onToggle() }.apply { textSize = 17f }
+        audio.addView(toggle)
         val gainLabel = TextView(this).apply {
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, 0)
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            setPadding(0, dp(14), 0, 0)
         }
         val gainBar = SeekBar(this).apply {
             max = ((AudioBridgeService.MAX_GAIN - 0.5f) * 100).toInt() // التضخيم = (التقدم + 50) / 100
@@ -81,83 +144,74 @@ class MainActivity : Activity() {
                 override fun onStopTrackingTouch(sb: SeekBar) {}
             })
         }
-        root.addView(gainLabel)
-        root.addView(gainBar)
+        audio.addView(gainLabel)
+        audio.addView(gainBar)
+        root.addView(audio)
 
-        root.addView(Button(this).apply {
-            text = "اختيار أي تطبيق وفتحه على الشاشة الخارجية"
-            setOnClickListener { showAppPicker() }
+        // العرض
+        val show = card("العرض على الشاشة الكبيرة", "افتح تطبيقاتك وتحكّم بها باللمس.")
+        show.addView(btn("فتح شاشة العرض: لمس مباشر بملء الشاشة (Shizuku)", true) {
+            startActivity(Intent(this, GameActivity::class.java))
         })
-        root.addView(Button(this).apply {
-            fun label() = if (TouchpadService.isFollowEnabled(context))
-                "المتابعة التلقائية: مفعّلة (اضغط للإيقاف)" else "المتابعة التلقائية: متوقفة (اضغط للتشغيل)"
-            text = label()
-            setOnClickListener {
-                if (TouchpadService.instance == null) {
-                    statusView.text = "فعّل «جسر الصوت» في إعدادات إمكانية الوصول أولًا ثم ارجع."
-                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                } else {
-                    TouchpadService.setFollowEnabled(context, !TouchpadService.isFollowEnabled(context))
-                    text = label()
-                }
+        show.addView(btn("مساحة العمل: عدة تطبيقات وتقسيم الشاشة") {
+            startActivity(Intent(this, WorkspaceActivity::class.java))
+        })
+        fun followLabel() = if (TouchpadService.isFollowEnabled(this))
+            "المتابعة التلقائية: مفعّلة ✓ (اضغط للإيقاف)" else "المتابعة التلقائية: متوقفة (اضغط للتشغيل)"
+        show.addView(btn(followLabel()) { b ->
+            if (TouchpadService.instance == null) {
+                statusView.text = "فعّل «جسر الصوت» في إعدادات إمكانية الوصول أولًا ثم ارجع."
+                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } else {
+                TouchpadService.setFollowEnabled(this, !TouchpadService.isFollowEnabled(this))
+                b.text = followLabel()
             }
         })
-        root.addView(Button(this).apply {
-            text = "فتح آخر تطبيق استخدمته على الشاشة الخارجية مباشرة"
-            setOnClickListener {
-                val pkg = TouchpadService.instance?.lastApp
-                if (pkg == null) {
-                    statusView.text = "لا يوجد تطبيق سابق. فعّل «جسر الصوت» في إمكانية الوصول، " +
-                        "افتح التطبيق على التابلت ثم ارجع. أو استعمل زر «آخر تطبيق» داخل وضع العرض."
-                } else {
-                    launchOnExternal(packageManager.getLaunchIntentForPackage(pkg))
-                }
+        show.addView(btn("اختيار تطبيق وفتحه على الشاشة الخارجية") { showAppPicker() })
+        show.addView(btn("فتح آخر تطبيق استخدمته مباشرة") {
+            val pkg = TouchpadService.instance?.lastApp
+            if (pkg == null) {
+                statusView.text = "لا يوجد تطبيق سابق. فعّل «جسر الصوت» في إمكانية الوصول، " +
+                    "افتح التطبيق على التابلت ثم ارجع. أو استعمل زر «آخر تطبيق» داخل وضع العرض."
+            } else {
+                launchOnExternal(packageManager.getLaunchIntentForPackage(pkg))
             }
         })
-        root.addView(Button(this).apply {
-            text = "فتح شاشة العرض: لمس مباشر متعدد الأصابع بملء الشاشة (يتطلب Shizuku)"
-            setOnClickListener { startActivity(Intent(this@MainActivity, GameActivity::class.java)) }
-        })
-        root.addView(Button(this).apply {
-            text = "لوحة اللمس للتحكم بالشاشة الخارجية"
-            setOnClickListener {
-                if (TouchpadService.instance == null) {
-                    statusView.text = "فعّل «جسر الصوت» في إعدادات إمكانية الوصول أولًا. " +
-                        "إن كان الخيار رماديًا: الإعدادات ← التطبيقات ← جسر الصوت ← ⋮ ← السماح بالإعدادات المقيدة."
-                    startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                } else {
-                    startActivity(Intent(this@MainActivity, TouchpadActivity::class.java))
-                }
-            }
-        })
-        root.addView(Button(this).apply {
-            text = "فتح يوتيوب على الشاشة الخارجية"
-            setOnClickListener {
-                launchOnExternal(packageManager.getLaunchIntentForPackage("com.google.android.youtube"))
-            }
-        })
-        root.addView(Button(this).apply {
-            text = "فتح المتصفح على الشاشة الخارجية"
-            setOnClickListener {
-                launchOnExternal(
-                    Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
-                )
-            }
-        })
+        root.addView(show)
 
+        // أدوات
+        val tools = card("أدوات سريعة")
+        tools.addView(btn("لوحة اللمس للتحكم بالماوس") {
+            if (TouchpadService.instance == null) {
+                statusView.text = "فعّل «جسر الصوت» في إعدادات إمكانية الوصول أولًا. " +
+                    "إن كان الخيار رماديًا: الإعدادات ← التطبيقات ← جسر الصوت ← ⋮ ← السماح بالإعدادات المقيدة."
+                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } else {
+                startActivity(Intent(this, TouchpadActivity::class.java))
+            }
+        })
+        tools.addView(btn("فتح يوتيوب على الشاشة الخارجية") {
+            launchOnExternal(packageManager.getLaunchIntentForPackage("com.google.android.youtube"))
+        })
+        tools.addView(btn("فتح المتصفح على الشاشة الخارجية") {
+            launchOnExternal(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER))
+        })
+        root.addView(tools)
+
+        // الحالة
+        val st = card("الحالة")
         statusView = TextView(this).apply {
-            textSize = 16f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(24), 0, dp(24))
+            textSize = 15f
+            setTextColor(TEAL)
+            setPadding(0, dp(6), 0, dp(4))
         }
-        root.addView(statusView)
-
         displayView = TextView(this).apply {
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(24))
+            textSize = 13f
+            setTextColor(MUTED)
         }
-        root.addView(displayView)
+        st.addView(statusView)
+        st.addView(displayView)
+        root.addView(st)
 
         root.addView(TextView(this).apply {
             text = "ملاحظات:\n" +
@@ -166,10 +220,15 @@ class MainActivity : Activity() {
                 "• بعض التطبيقات المحمية لا تسمح بالتقاط صوتها.\n" +
                 "• لتفادي إيقاف HyperOS للخدمة: الإعدادات ← التطبيقات ← جسر الصوت ← " +
                 "توفير البطارية ← بدون قيود."
-            textSize = 13f
+            textSize = 12f
+            setTextColor(MUTED)
+            setPadding(dp(4), dp(18), dp(4), 0)
         })
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(BG)
+            addView(root)
+        })
     }
 
     override fun onResume() {
@@ -258,7 +317,7 @@ class MainActivity : Activity() {
     }
 
     private fun showAppPicker() {
-        ExternalLauncher.showPicker(this) { statusView.text = it }
+        AppPicker.pick(this, "اختر تطبيقًا") { pkg -> launchOnExternal(packageManager.getLaunchIntentForPackage(pkg)) }
     }
 
     private fun refreshDisplayInfo() {

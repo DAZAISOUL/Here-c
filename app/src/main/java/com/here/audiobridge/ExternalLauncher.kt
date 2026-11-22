@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Point
 import android.graphics.Rect
+import android.graphics.RectF
 import android.hardware.display.DisplayManager
 import android.view.Display
 
@@ -24,7 +25,7 @@ object ExternalLauncher {
     }
 
     /** يعيد رسالة حالة جاهزة للعرض. */
-    fun launch(activity: Context, intent: Intent?): String {
+    fun launch(activity: Context, intent: Intent?, frac: RectF? = null): String {
         if (intent == null) return "التطبيق غير مثبّت"
         val ext = externalDisplay(activity)
             ?: return "لا توجد شاشة خارجية مستقلة. الشاشة في وضع النسخ، فعّل وضع سطح المكتب أولًا."
@@ -34,7 +35,18 @@ object ExternalLauncher {
             ext.getRealSize(size)
             val opts = ActivityOptions.makeBasic()
                 .setLaunchDisplayId(ext.displayId)
-                .setLaunchBounds(Rect(0, 0, size.x, size.y)) // نافذة بحجم الشاشة كاملة
+                .setLaunchBounds(
+                    if (frac == null) Rect(0, 0, size.x, size.y) // نافذة بحجم الشاشة كاملة
+                    else Layouts.bounds(frac, size.x, size.y)
+                )
+            if (frac != null && !Layouts.isFull(frac)) {
+                // نافذة حرّة كي تُحترم الحدود الجزئية (واجهة مخفية؛ نتجاهل الفشل)
+                try {
+                    ActivityOptions::class.java.getMethod("setLaunchWindowingMode", Int::class.javaPrimitiveType)
+                        .invoke(opts, 5)
+                } catch (_: Throwable) {
+                }
+            }
             // بدون MULTIPLE_TASK: إعادة الفتح تُرجع النافذة الموجودة بدل نسخة جديدة
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             activity.startActivity(intent, opts.toBundle())

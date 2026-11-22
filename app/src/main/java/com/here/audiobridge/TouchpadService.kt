@@ -12,6 +12,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.Point
+import android.graphics.RectF
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Handler
@@ -128,6 +129,10 @@ class TouchpadService : AccessibilityService() {
         handler.postDelayed(followRunnable, 500)
     }
 
+    private val slotOf = HashMap<String, Int>()
+    private var nextSlot = 0
+    private var slotLayoutId = ""
+
     @Volatile var lastFollowed: String? = null
     private var lastFollowAt = 0L
 
@@ -135,13 +140,13 @@ class TouchpadService : AccessibilityService() {
      * في «تخطيط التابلت» نضبط حجم الشاشة الخارجية أولًا ثم نفتح التطبيق، وإلا تبقى نافذته
      * بالحجم القديم (أعرض من الشاشة) فيُقصّ جانبها الأيمن.
      */
-    private fun prepareSizeThenLaunch(intent: Intent) {
+    private fun prepareSizeThenLaunch(intent: Intent, frac: RectF?) {
         val r = RemoteClient.remote
         val tablet = getSharedPreferences("audiobridge", Context.MODE_PRIVATE)
             .getBoolean("tablet_layout_v3", true)
         val ext = ExternalLauncher.externalDisplay(this)
         if (r == null || !tablet || ext == null) {
-            ExternalLauncher.launch(this, intent)
+            ExternalLauncher.launch(this, intent, frac)
             return
         }
         val tab = Point()
@@ -173,7 +178,7 @@ class TouchpadService : AccessibilityService() {
                 r.shell("wm size ${tw}x${th} -d $did")
             } catch (_: Throwable) {
             }
-            handler.postDelayed({ ExternalLauncher.launch(this, intent) }, 350)
+            handler.postDelayed({ ExternalLauncher.launch(this, intent, frac) }, 350)
         }.start()
     }
 
@@ -188,7 +193,16 @@ class TouchpadService : AccessibilityService() {
         lastFollowAt = now
         busy = true
         handler.postDelayed({ busy = false; lastFollowAt = System.currentTimeMillis() }, 4000)
-        prepareSizeThenLaunch(intent)
+        // مواضع النوافذ حسب التخطيط المختار للمتابعة التلقائية
+        val lay = Layouts.byId(getSharedPreferences("follow", Context.MODE_PRIVATE).getString("layout", "full"))
+        if (lay.id != slotLayoutId) {
+            slotLayoutId = lay.id
+            slotOf.clear()
+            nextSlot = 0
+        }
+        val frac: RectF? = if (lay.slots.size > 1)
+            lay.slots[slotOf.getOrPut(pkg) { (nextSlot++) % lay.slots.size }] else null
+        prepareSizeThenLaunch(intent, frac)
         handler.postDelayed({
             try {
                 startActivity(
