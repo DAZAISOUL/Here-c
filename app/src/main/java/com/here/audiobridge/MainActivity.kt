@@ -48,7 +48,7 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences("audiobridge", Context.MODE_PRIVATE) }
 
     private fun followSub() =
-        if (TouchpadService.isFollowEnabled(this)) "مفعّلة ✓ — اضغط للإيقاف" else "متوقفة — اضغط للتشغيل"
+        if (TouchpadService.isFollowEnabled(this)) "مفعّلة — اضغط للإيقاف" else "متوقفة — اضغط للتشغيل"
 
     private class StatusRow(val view: LinearLayout, val value: TextView, val dot: View)
 
@@ -61,31 +61,25 @@ class MainActivity : Activity() {
         ).apply { topMargin = dp(6) }
     }
 
-    private fun sectionTitle(t: String) = TextView(this).apply {
-        text = t
-        textSize = 15f
-        setTextColor(PandaUi.INK)
-        setTypeface(typeface, Typeface.BOLD)
-        setPadding(dp(4), dp(20), 0, dp(6))
+    private fun sectionTitle(t: String, ic: Ic) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(4), dp(22), 0, dp(8))
+        addView(PandaUi.iconView(this@MainActivity, ic, PandaUi.C_ORANGE, 20))
+        addView(PandaUi.text(this@MainActivity, t, 16f, PandaUi.INK, true).apply { setPadding(dp(8), 0, 0, 0) })
     }
 
     /** بلاطة بيضاء بأسلوب Panda: أيقونة ملوّنة + عنوان + سطر صغير. */
     private class PTile(val view: LinearLayout, val subtitle: TextView)
 
-    private fun pTile(emoji: String, title: String, sub: String, accent: Int, onClick: () -> Unit): PTile {
-        val icon = TextView(this).apply {
-            text = emoji
-            textSize = 22f
-            gravity = Gravity.CENTER
-            background = Ui.rounded(Ui.withAlpha(accent, 50), dp(14).toFloat())
-            layoutParams = LinearLayout.LayoutParams(dp(46), dp(46))
-        }
+    private fun pTile(ic: Ic, title: String, sub: String, accent: Int, onClick: () -> Unit): PTile {
+        val icon = PandaUi.iconBox(this, ic, accent, 46, 24, 15)
         val t = PandaUi.text(this, title, 14.5f, PandaUi.INK, true).apply { setPadding(0, dp(10), 0, 0) }
         val s = PandaUi.text(this, sub, 11.5f, PandaUi.SUB).apply { setPadding(0, dp(2), 0, 0) }
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            background = Ui.ripple(Ui.rounded(Color.WHITE, dp(18).toFloat(), PandaUi.LINE, dp(1)), accent)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            background = Ui.ripple(Ui.rounded(Color.WHITE, dp(20).toFloat(), PandaUi.LINE, dp(1)), accent)
             isClickable = true
             setOnClickListener { onClick() }
             addView(icon); addView(t); addView(s)
@@ -93,7 +87,7 @@ class MainActivity : Activity() {
         return PTile(box, s)
     }
 
-    private fun statusRow(emoji: String, title: String, onClick: () -> Unit): StatusRow {
+    private fun statusRow(ic: Ic, title: String, onClick: () -> Unit): StatusRow {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -101,13 +95,7 @@ class MainActivity : Activity() {
             isClickable = true
             setOnClickListener { onClick() }
         }
-        row.addView(TextView(this).apply {
-            text = emoji
-            textSize = 20f
-            gravity = Gravity.CENTER
-            background = Ui.rounded(0xFFFFF1E6.toInt(), dp(12).toFloat())
-            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
-        })
+        row.addView(PandaUi.iconBox(this, ic, PandaUi.C_ORANGE, 42, 22, 13))
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(8), 0) }
         col.addView(PandaUi.text(this, title, 14.5f, PandaUi.INK, true))
         val v = PandaUi.text(this, "…", 12f, PandaUi.SUB)
@@ -119,7 +107,7 @@ class MainActivity : Activity() {
     }
 
     private fun setDot(r: StatusRow, ok: Boolean) {
-        r.dot.background = Ui.rounded(if (ok) PandaUi.GREEN else 0xFFEF4444.toInt(), dp(6).toFloat())
+        r.dot.background = Ui.rounded(if (ok) PandaPandaUi.C_GREEN else 0xFFEF4444.toInt(), dp(6).toFloat())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -164,11 +152,10 @@ class MainActivity : Activity() {
             }
             addView(statusView)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(TextView(this).apply {
-            text = "⚙"
-            textSize = 24f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
+        header.addView(android.widget.FrameLayout(this).apply {
+            background = Ui.rounded(0x33FFFFFF, dp(22).toFloat())
+            addView(android.widget.ImageView(context).apply { setImageDrawable(Icons.drawable(context, Ic.GEAR, Color.WHITE, 22)) },
+                android.widget.FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
             setOnClickListener {
                 MapperSettingsDialog.show(this@MainActivity, onCalibrate = {
                     startActivity(Intent(this@MainActivity, CalibrationActivity::class.java))
@@ -179,18 +166,18 @@ class MainActivity : Activity() {
 
         // ---- الحالة: أجهزة / Shizuku / الشاشة ----
         val st = card()
-        devRow = statusRow("🎮", "الأجهزة المتصلة (يد/كيبورد/ماوس)") {
+        devRow = statusRow(Ic.GAMEPAD, "الأجهزة المتصلة (يد/كيبورد/ماوس)") {
             startActivity(Intent(this, CalibrationActivity::class.java))
         }
-        shzRow = statusRow("⚡", "التفعيل عبر Shizuku") { askShizuku() }
-        extRow = statusRow("🖥", "الشاشة الخارجية") { startActivity(Intent(this, DiagnosticsActivity::class.java)) }
+        shzRow = statusRow(Ic.BOLT, "التفعيل عبر Shizuku") { askShizuku() }
+        extRow = statusRow(Ic.SCREEN, "الشاشة الخارجية") { startActivity(Intent(this, DiagnosticsActivity::class.java)) }
         st.addView(devRow.view); st.addView(PandaUi.divider(this))
         st.addView(shzRow.view); st.addView(PandaUi.divider(this))
         st.addView(extRow.view)
         root.addView(st)
 
         // ---- ألعابي ----
-        root.addView(sectionTitle("🎯  ألعابي"))
+        root.addView(sectionTitle("ألعابي", Ic.TARGET))
         val gc = card()
         gamesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         gc.addView(gamesBox)
@@ -199,7 +186,7 @@ class MainActivity : Activity() {
         renderGames()
 
         // ---- الصوت ----
-        root.addView(sectionTitle("🔊  الصوت"))
+        root.addView(sectionTitle("الصوت", Ic.VOLUME))
         val audio = card()
         toggle = Button(this).apply {
             textSize = 17f
@@ -231,8 +218,8 @@ class MainActivity : Activity() {
         root.addView(audio)
 
         // ---- العرض ----
-        root.addView(sectionTitle("🖥  العرض على الشاشة الكبيرة"))
-        val follow = pTile("🔄", "المتابعة التلقائية", followSub(), Ui.AMBER) {}
+        root.addView(sectionTitle("العرض على الشاشة الكبيرة", Ic.SCREEN))
+        val follow = pTile(Ic.SYNC, "المتابعة التلقائية", followSub(), PandaUi.C_AMBER) {}
         follow.view.setOnClickListener {
             if (TouchpadService.instance == null) {
                 statusView.text = "فعّل «جسر الصوت» في إمكانية الوصول أولًا"
@@ -245,14 +232,14 @@ class MainActivity : Activity() {
         root.addView(
             Ui.grid(
                 this, listOf(
-                    pTile("🎮", "شاشة العرض", "لمس مباشر بملء الشاشة", Ui.TEAL) {
+                    pTile(Ic.GAMEPAD, "شاشة العرض", "لمس مباشر بملء الشاشة", PandaUi.C_TEAL) {
                         startActivity(Intent(this, GameActivity::class.java))
                     }.view,
-                    pTile("🪟", "مساحة العمل", "عدة تطبيقات وتقسيم", Ui.VIOLET) {
+                    pTile(Ic.WINDOWS, "مساحة العمل", "عدة تطبيقات وتقسيم", PandaUi.C_VIOLET) {
                         startActivity(Intent(this, WorkspaceActivity::class.java))
                     }.view,
                     follow.view,
-                    pTile("⏮", "آخر تطبيق", "افتحه مباشرة", Ui.BLUE) {
+                    pTile(Ic.REWIND, "آخر تطبيق", "افتحه مباشرة", PandaUi.C_BLUE) {
                         val pkg = TouchpadService.instance?.lastApp
                         if (pkg == null) {
                             statusView.text = "لا يوجد تطبيق سابق. فعّل إمكانية الوصول وافتح تطبيقًا ثم ارجع."
@@ -260,8 +247,8 @@ class MainActivity : Activity() {
                             launchOnExternal(packageManager.getLaunchIntentForPackage(pkg))
                         }
                     }.view,
-                    pTile("📱", "اختيار تطبيق", "من القائمة مع بحث", Ui.PINK) { showAppPicker() }.view,
-                    pTile("🕹", "ربط الأزرار", "يد وكيبورد وماوس", Ui.AMBER) {
+                    pTile(Ic.APPS, "اختيار تطبيق", "من القائمة مع بحث", PandaUi.C_PINK) { showAppPicker() }.view,
+                    pTile(Ic.JOYSTICK, "ربط الأزرار", "يد وكيبورد وماوس", PandaUi.C_AMBER) {
                         startActivity(Intent(this, MapperActivity::class.java))
                     }.view
                 )
@@ -269,11 +256,11 @@ class MainActivity : Activity() {
         )
 
         // ---- أدوات ----
-        root.addView(sectionTitle("🧰  أدوات سريعة"))
+        root.addView(sectionTitle("أدوات سريعة", Ic.SLIDERS))
         root.addView(
             Ui.grid(
                 this, listOf(
-                    pTile("🖱", "لوحة اللمس", "تحكم بالماوس", Ui.BLUE) {
+                    pTile(Ic.POINTER, "لوحة اللمس", "تحكم بالماوس", PandaUi.C_BLUE) {
                         if (TouchpadService.instance == null) {
                             statusView.text = "فعّل «جسر الصوت» في إعدادات إمكانية الوصول أولًا. " +
                                 "إن كان رماديًا: التطبيقات ← جسر الصوت ← ⋮ ← السماح بالإعدادات المقيدة."
@@ -282,16 +269,16 @@ class MainActivity : Activity() {
                             startActivity(Intent(this, TouchpadActivity::class.java))
                         }
                     }.view,
-                    pTile("🎚", "معايرة اليد", "مركز العصي واختبار الأزرار", Ui.VIOLET) {
+                    pTile(Ic.SLIDERS, "معايرة اليد", "مركز العصي واختبار الأزرار", PandaUi.C_VIOLET) {
                         startActivity(Intent(this, CalibrationActivity::class.java))
                     }.view,
-                    pTile("🩺", "التشخيص", "افحص كل شيء", Ui.GREEN) {
+                    pTile(Ic.PULSE, "التشخيص", "افحص كل شيء", PandaUi.C_GREEN) {
                         startActivity(Intent(this, DiagnosticsActivity::class.java))
                     }.view,
-                    pTile("▶", "يوتيوب", "على الشاشة الكبيرة", Ui.RED) {
+                    pTile(Ic.VIDEO, "يوتيوب", "على الشاشة الكبيرة", PandaUi.C_RED) {
                         launchOnExternal(packageManager.getLaunchIntentForPackage("com.google.android.youtube"))
                     }.view,
-                    pTile("🌐", "المتصفح", "على الشاشة الكبيرة", Ui.BLUE) {
+                    pTile(Ic.GLOBE, "المتصفح", "على الشاشة الكبيرة", PandaUi.C_BLUE) {
                         launchOnExternal(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER))
                     }.view
                 )
@@ -299,7 +286,7 @@ class MainActivity : Activity() {
         )
 
         // ---- ملاحظات ----
-        root.addView(sectionTitle("📡  ملاحظات"))
+        root.addView(sectionTitle("ملاحظات", Ic.PULSE))
         val nt = card()
         displayView = PandaUi.text(this, "", 13f, PandaUi.SUB)
         nt.addView(displayView)
@@ -360,12 +347,10 @@ class MainActivity : Activity() {
                     renderGames()
                 }
             }
-            addView(TextView(context).apply {
-                text = "＋"
-                textSize = 26f
-                setTextColor(PandaUi.ORANGE)
-                gravity = Gravity.CENTER
+            addView(android.widget.FrameLayout(context).apply {
                 background = Ui.rounded(0xFFFFF1E6.toInt(), dp(16).toFloat(), PandaUi.ORANGE, dp(1))
+                addView(android.widget.ImageView(context).apply { setImageDrawable(Icons.drawable(context, Ic.PLUS, PandaUi.C_ORANGE, 26)) },
+                    android.widget.FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
                 layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
             })
             addView(PandaUi.text(context, "إضافة", 11f, PandaUi.SUB).apply { setPadding(0, dp(4), 0, 0) })
@@ -395,7 +380,7 @@ class MainActivity : Activity() {
             setPadding(dp(2), dp(4), dp(2), 0)
         })
         val prof = prefs.getString("gp_$pkg", null)
-        if (prof != null) addView(PandaUi.text(context, "🎮 $prof", 9.5f, PandaUi.ORANGE_DARK).apply { maxLines = 1; gravity = Gravity.CENTER })
+        if (prof != null) addView(PandaUi.text(context, prof, 9.5f, PandaUi.ORANGE_DARK).apply { maxLines = 1; gravity = Gravity.CENTER })
     }
 
     private fun playGame(pkg: String) {
@@ -410,11 +395,11 @@ class MainActivity : Activity() {
     private fun gameOptions(pkg: String) {
         val body = PandaUi.column(this)
         lateinit var dlg: AlertDialog
-        body.addView(PandaUi.chip(this, "🎮 اختيار ملف الربط لهذه اللعبة") { dlg.dismiss(); chooseGameProfile(pkg) },
+        body.addView(PandaUi.iconChip(this, Ic.GAMEPAD, "اختيار ملف الربط لهذه اللعبة") { dlg.dismiss(); chooseGameProfile(pkg) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
-        body.addView(PandaUi.chip(this, "🛠 تعديل الربط") { dlg.dismiss(); startActivity(Intent(this, MapperActivity::class.java)) },
+        body.addView(PandaUi.iconChip(this, Ic.PENCIL, "تعديل الربط") { dlg.dismiss(); startActivity(Intent(this, MapperActivity::class.java)) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
-        body.addView(PandaUi.chip(this, "🗑 إزالة من ألعابي") {
+        body.addView(PandaUi.iconChip(this, Ic.TRASH, "إزالة من ألعابي", danger = true) {
             dlg.dismiss()
             saveGames(games().filter { it != pkg })
             prefs.edit().remove("gp_$pkg").apply()
@@ -462,7 +447,7 @@ class MainActivity : Activity() {
             when {
                 !rikka.shizuku.Shizuku.pingBinder() -> "غير مشغّل — اضغط لفتح Shizuku" to false
                 rikka.shizuku.Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED -> "يحتاج إذنًا — اضغط للمنح" to false
-                else -> "مفعّل ✓" to true
+                else -> "مفعّل" to true
             }
         } catch (_: Throwable) {
             "غير متاح" to false
@@ -504,7 +489,10 @@ class MainActivity : Activity() {
 
     private fun render(status: String) {
         statusView.text = status
-        toggle.text = if (AudioBridgeService.running) "⏹  إيقاف الجسر" else "▶  تشغيل الجسر"
+        toggle.text = if (AudioBridgeService.running) "  إيقاف الجسر" else "  تشغيل الجسر"
+        toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(
+            Icons.drawable(this, if (AudioBridgeService.running) Ic.STOP else Ic.PLAY, Color.WHITE, 20), null, null, null
+        )
         toggle.isAllCaps = false
         toggle.stateListAnimator = null
         toggle.setTextColor(Color.WHITE)

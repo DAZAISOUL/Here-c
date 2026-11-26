@@ -16,6 +16,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
+import android.graphics.Color
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
@@ -64,7 +65,7 @@ class GameActivity : Activity() {
     private val mapper by lazy { InputMapper(this, { gameView?.hub }, { Point(extW, extH) }) }
 
     private lateinit var overlay: KeymapOverlay
-    private lateinit var infoBar: TextView
+    private lateinit var infoBar: InfoBarView
     private val gyro by lazy { GyroFeed(this) { gx, gy -> mapper.handleGyro(gx, gy) } }
 
     private var gameView: GameView? = null
@@ -170,13 +171,7 @@ class GameActivity : Activity() {
 
         overlay = KeymapOverlay(this, mapper)
         root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        infoBar = TextView(this).apply {
-            setTextColor(0xFFFFFFFF.toInt())
-            textSize = 11.5f
-            background = Ui.rounded(0x99000000.toInt(), dp(12).toFloat())
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            visibility = View.GONE
-        }
+        infoBar = InfoBarView(this)
         root.addView(infoBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
             setMargins(dp(10), dp(8), 0, 0)
         })
@@ -286,9 +281,11 @@ class GameActivity : Activity() {
         )
 
         // زر صغير لإظهار/إخفاء اللوحة. يُترك الباقي كله سطح لمس.
-        val toggle = Button(this).apply {
-            text = "☰"
-            alpha = 0.55f
+        val toggle = FrameLayout(this).apply {
+            alpha = 0.6f
+            background = Ui.rounded(0x99000000.toInt(), dp(20).toFloat())
+            addView(android.widget.ImageView(context).apply { setImageDrawable(Icons.drawable(context, Ic.MENU, Color.WHITE, 20)) },
+                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
             setOnClickListener {
                 panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
                 if (panel.visibility == View.VISIBLE) refreshSwitcher()
@@ -731,20 +728,44 @@ class GameActivity : Activity() {
         return super.dispatchGenericMotionEvent(e)
     }
 
+    private fun iconFor(label: String): Ic? = when {
+        label.startsWith("آخر تطبيق") -> Ic.REWIND
+        label.startsWith("رجوع") -> Ic.BACK
+        label.startsWith("الرئيسية") -> Ic.HOME
+        label.startsWith("الأخيرة") -> Ic.LAYERS
+        label.startsWith("فتح تطبيق") -> Ic.APPS
+        label.startsWith("الصوت −") -> Ic.VOLUME_DOWN
+        label.startsWith("الصوت +") -> Ic.VOLUME
+        label.startsWith("إعادة المعاينة") -> Ic.SYNC
+        label.startsWith("فتح Shizuku") -> Ic.BOLT
+        label.startsWith("تخطيط") -> Ic.SCREEN
+        label.startsWith("الربط") -> Ic.JOYSTICK
+        label.startsWith("إعدادات الربط") -> Ic.GEAR
+        label.startsWith("إخفاء") -> Ic.EYE_OFF
+        label.startsWith("تسجيل") -> Ic.RECORD
+        label.startsWith("تشغيل") -> Ic.PLAY
+        label.startsWith("تكرار") -> Ic.REPEAT
+        label.startsWith("تعديل الربط") -> Ic.PENCIL
+        label.startsWith("التقاط") || label.startsWith("تحرير") -> Ic.MOUSE
+        else -> null
+    }
+
     private fun styleRow(r: LinearLayout, color: Int) {
         for (i in 0 until r.childCount) {
             val b = r.getChildAt(i) as? Button ?: continue
             Ui.styleButton(b, color, false, 12)
-            b.textSize = 12.5f
-            b.setPadding(dp(4), dp(10), dp(4), dp(10))
+            b.textSize = 11.5f
+            iconFor(b.text.toString())?.let {
+                b.setCompoundDrawablesRelativeWithIntrinsicBounds(null, Icons.drawable(this, it, color, 20), null, null)
+                b.compoundDrawablePadding = dp(2)
+            }
+            b.setPadding(dp(2), dp(8), dp(2), dp(8))
             (b.layoutParams as? LinearLayout.LayoutParams)?.setMargins(dp(3), dp(3), dp(3), dp(3))
         }
     }
 
     private fun updateInfoBar() {
-        val t = InfoBar.text(this)
-        infoBar.text = t
-        infoBar.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE
+        infoBar.refresh()
     }
 
     /** يطبّق إعدادات الربط: الجيروسكوب، علامة التصويب، الطبقة وشريط المعلومات. */
@@ -763,7 +784,7 @@ class GameActivity : Activity() {
     }
 
     private fun updateMapperButton() {
-        mapperButton.text = if (Mapper.enabled(this)) "الربط: مفعّل ✓" else "الربط: متوقف"
+        mapperButton.text = if (Mapper.enabled(this)) "الربط: مفعّل" else "الربط: متوقف"
     }
 
     private fun toggleMapper() {

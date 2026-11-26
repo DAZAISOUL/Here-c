@@ -68,12 +68,34 @@ class KeymapOverlay(ctx: Context, private val mapper: InputMapper) : View(ctx) {
     }
 }
 
-/** نص شريط المعلومات (وقت/بطارية/شبكة/اسم الملف) حسب الإعدادات. */
-object InfoBar {
-    fun text(ctx: Context): String {
-        val parts = ArrayList<String>()
-        if (MapperSettings.bool(ctx, "ib_profile", true)) parts += "🎮 " + Mapper.activeName(ctx) + if (Mapper.enabled(ctx)) "" else " (متوقف)"
-        if (MapperSettings.bool(ctx, "ib_time", true)) parts += "🕒 " + SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+/** شريط المعلومات: أيقونة + قيمة لكل عنصر مفعّل (ملف الربط، الوقت، البطارية، الشبكة). */
+class InfoBarView(private val ctx: Context) : android.widget.LinearLayout(ctx) {
+    init {
+        orientation = HORIZONTAL
+        gravity = android.view.Gravity.CENTER_VERTICAL
+        background = Ui.rounded(0xB3000000.toInt(), 14f * ctx.resources.displayMetrics.density)
+        val d = ctx.resources.displayMetrics.density
+        setPadding((10 * d).toInt(), (5 * d).toInt(), (10 * d).toInt(), (5 * d).toInt())
+        visibility = GONE
+    }
+
+    private fun item(ic: Ic, text: String) {
+        val d = ctx.resources.displayMetrics.density
+        if (childCount > 0) addView(View(ctx).apply { setBackgroundColor(0x44FFFFFF) },
+            LayoutParams((1 * d).toInt().coerceAtLeast(1), (14 * d).toInt()).apply { setMargins((9 * d).toInt(), 0, (9 * d).toInt(), 0) })
+        addView(android.widget.ImageView(ctx).apply { setImageDrawable(Icons.drawable(ctx, ic, 0xFFFFFFFF.toInt(), 14)) },
+            LayoutParams((14 * d).toInt(), (14 * d).toInt()).apply { marginEnd = (5 * d).toInt() })
+        addView(android.widget.TextView(ctx).apply {
+            this.text = text
+            textSize = 11.5f
+            setTextColor(0xFFFFFFFF.toInt())
+        })
+    }
+
+    fun refresh() {
+        removeAllViews()
+        if (MapperSettings.bool(ctx, "ib_profile", true)) item(Ic.GAMEPAD, Mapper.activeName(ctx) + if (Mapper.enabled(ctx)) "" else " (متوقف)")
+        if (MapperSettings.bool(ctx, "ib_time", true)) item(Ic.CLOCK, SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date()))
         if (MapperSettings.bool(ctx, "ib_battery", true)) {
             val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val lvl = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
@@ -81,7 +103,7 @@ object InfoBar {
             val ch = (i?.getIntExtra(BatteryManager.EXTRA_STATUS, 0) ?: 0).let {
                 it == BatteryManager.BATTERY_STATUS_CHARGING || it == BatteryManager.BATTERY_STATUS_FULL
             }
-            if (lvl >= 0) parts += "🔋 ${lvl * 100 / sc}%" + if (ch) "⚡" else ""
+            if (lvl >= 0) item(Ic.BATTERY, "${lvl * 100 / sc}%" + if (ch) " شحن" else "")
         }
         if (MapperSettings.bool(ctx, "ib_net", false)) {
             val net = try {
@@ -96,9 +118,9 @@ object InfoBar {
             } catch (_: Throwable) {
                 "؟"
             }
-            parts += "📶 $net"
+            item(Ic.WIFI, net)
         }
-        return parts.joinToString("   ")
+        visibility = if (childCount == 0) GONE else VISIBLE
     }
 }
 

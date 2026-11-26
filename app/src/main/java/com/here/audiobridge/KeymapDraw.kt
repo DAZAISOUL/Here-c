@@ -81,7 +81,23 @@ class KeymapPainter(private val d: Float) {
         }
     }
 
+    private fun chevron(c: Canvas, dir: Char, x: Float, y: Float, size: Float, al: Int) {
+        val k = size * 0.38f
+        line.color = col(0xFFFFFFFF.toInt(), al)
+        line.strokeCap = Paint.Cap.ROUND
+        line.strokeJoin = Paint.Join.ROUND
+        val p = Path()
+        when (dir) {
+            '↑' -> { p.moveTo(x - k, y + k * 0.5f); p.lineTo(x, y - k * 0.5f); p.lineTo(x + k, y + k * 0.5f) }
+            '↓' -> { p.moveTo(x - k, y - k * 0.5f); p.lineTo(x, y + k * 0.5f); p.lineTo(x + k, y - k * 0.5f) }
+            '←' -> { p.moveTo(x + k * 0.5f, y - k); p.lineTo(x - k * 0.5f, y); p.lineTo(x + k * 0.5f, y + k) }
+            else -> { p.moveTo(x - k * 0.5f, y - k); p.lineTo(x + k * 0.5f, y); p.lineTo(x - k * 0.5f, y + k) }
+        }
+        c.drawPath(p, line)
+    }
+
     private fun label(c: Canvas, s: String, x: Float, y: Float, size: Float, al: Int, color: Int = Color.WHITE) {
+        if (s.length == 1 && s[0] in "↑↓←→") { chevron(c, s[0], x, y, size, al); return }
         txt.textSize = size
         txt.color = col(color, al)
         c.drawText(s, x, y - (txt.ascent() + txt.descent()) / 2f, txt)

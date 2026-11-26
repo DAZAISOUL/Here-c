@@ -319,9 +319,9 @@ class AudioBridgeService : Service() {
 
     private fun describe(d: AudioDeviceInfo?): String = when (d?.type) {
         null -> "غير معروف بعد"
-        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "سماعة التابلت ✔"
-        AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI ✘ (النظام تجاهل الطلب)"
-        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "سماعة USB ✔"
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "سماعة التابلت (يعمل)"
+        AudioDeviceInfo.TYPE_HDMI, AudioDeviceInfo.TYPE_HDMI_ARC -> "HDMI (النظام تجاهل الطلب)"
+        AudioDeviceInfo.TYPE_USB_DEVICE, AudioDeviceInfo.TYPE_USB_HEADSET -> "سماعة USB (يعمل)"
         AudioDeviceInfo.TYPE_WIRED_HEADPHONES, AudioDeviceInfo.TYPE_WIRED_HEADSET -> "سماعة سلكية"
         AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "بلوتوث"
         else -> "جهاز آخر (نوع ${d.type})"

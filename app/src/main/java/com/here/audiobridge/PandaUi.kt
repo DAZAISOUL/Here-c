@@ -32,6 +32,64 @@ object PandaUi {
     val LINE = 0xFFE5E7EB.toInt()
     val GREEN = 0xFF22C55E.toInt()
 
+    // ألوان تمييز عميقة تناسب الخلفية الفاتحة
+    val C_ORANGE = 0xFFF2680C.toInt()
+    val C_BLUE = 0xFF2563EB.toInt()
+    val C_VIOLET = 0xFF7C3AED.toInt()
+    val C_TEAL = 0xFF0D9488.toInt()
+    val C_PINK = 0xFFDB2777.toInt()
+    val C_RED = 0xFFDC2626.toInt()
+    val C_GREEN = 0xFF16A34A.toInt()
+    val C_AMBER = 0xFFD97706.toInt()
+
+    fun iconView(ctx: Context, ic: Ic, color: Int, sizeDp: Int = 22) = android.widget.ImageView(ctx).apply {
+        setImageDrawable(Icons.drawable(ctx, ic, color, sizeDp))
+        layoutParams = LinearLayout.LayoutParams(dp(ctx, sizeDp), dp(ctx, sizeDp))
+    }
+
+    /** أيقونة داخل مربع مدوّر بلون خفيف. */
+    fun iconBox(ctx: Context, ic: Ic, accent: Int, boxDp: Int = 44, iconDp: Int = 22, radiusDp: Int = 14) =
+        android.widget.FrameLayout(ctx).apply {
+            background = rounded((accent and 0x00FFFFFF) or 0x24000000, dp(ctx, radiusDp))
+            addView(
+                android.widget.ImageView(ctx).apply { setImageDrawable(Icons.drawable(ctx, ic, accent, iconDp)) },
+                android.widget.FrameLayout.LayoutParams(dp(ctx, iconDp), dp(ctx, iconDp), Gravity.CENTER)
+            )
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, boxDp), dp(ctx, boxDp))
+        }
+
+    /** زر دائري بأيقونة فقط. */
+    fun iconButton(ctx: Context, ic: Ic, color: Int = SUB, sizeDp: Int = 40, onClick: () -> Unit) =
+        android.widget.FrameLayout(ctx).apply {
+            addView(
+                android.widget.ImageView(ctx).apply { setImageDrawable(Icons.drawable(ctx, ic, color, 20)) },
+                android.widget.FrameLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20), Gravity.CENTER)
+            )
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, sizeDp), dp(ctx, sizeDp))
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+
+    /** زر/خيار فاتح بأيقونة ونص. */
+    fun iconChip(ctx: Context, ic: Ic, label: String, selected: Boolean = false, danger: Boolean = false, onClick: () -> Unit): LinearLayout {
+        val fg = when {
+            selected -> Color.WHITE
+            danger -> C_RED
+            else -> INK
+        }
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = rounded(if (selected) ORANGE else BG, dp(ctx, 14))
+            setPadding(dp(ctx, 14), dp(ctx, 10), dp(ctx, 14), dp(ctx, 10))
+            isClickable = true
+            setOnClickListener { onClick() }
+            addView(android.widget.ImageView(ctx).apply { setImageDrawable(Icons.drawable(ctx, ic, if (selected) Color.WHITE else if (danger) C_RED else C_ORANGE, 20)) },
+                LinearLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20)).apply { marginEnd = dp(ctx, 10) })
+            addView(text(ctx, label, 14f, fg))
+        }
+    }
+
     fun dp(ctx: Context, v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
 
     fun rounded(color: Int, radiusPx: Int) = GradientDrawable().apply { setColor(color); cornerRadius = radiusPx.toFloat() }
@@ -263,7 +321,7 @@ object MapperSettingsDialog {
         add(PandaUi.seekRow(ctx, "الحجم", 12, 120, MapperSettings.int(ctx, "cross_size", 40), { "$it dp" }) {
             MapperSettings.setInt(ctx, "cross_size", it); onChanged()
         })
-        val typeNames = listOf("＋ صليب", "◎ حلقة", "• نقطة", "✛ صليب مفتوح", "⊕ حلقة وصليب")
+        val typeNames = listOf("صليب", "حلقة", "نقطة", "صليب مفتوح", "حلقة وصليب")
         val typeBtn = PandaUi.chip(ctx, "الشكل: " + typeNames[MapperSettings.int(ctx, "cross_type", 0).coerceIn(0, 4)]) {}
         typeBtn.setOnClickListener {
             val n = (MapperSettings.int(ctx, "cross_type", 0) + 1) % typeNames.size
@@ -327,7 +385,7 @@ object MapperSettingsDialog {
 
         if (onCalibrate != null) {
             add(PandaUi.divider(ctx))
-            add(PandaUi.chip(ctx, "معايرة عصي اليد ←") { onCalibrate() })
+            add(PandaUi.iconChip(ctx, Ic.SLIDERS, "معايرة عصي اليد") { onCalibrate() })
         }
 
         PandaUi.dialog(ctx, "الإعدادات الأساسية", b, ok = "موافق", onOk = onChanged).show()

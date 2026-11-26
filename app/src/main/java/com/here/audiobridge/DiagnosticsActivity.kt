@@ -68,7 +68,7 @@ class DiagnosticsActivity : Activity() {
             true -> "#2DD4BF"; false -> "#F87171"; null -> "#FBBF24"
         }
         val mark = when (ok) {
-            true -> "✓"; false -> "✗"; null -> "!"
+            true -> Ic.CHECK; false -> Ic.CLOSE; null -> Ic.ALERT
         }
         box.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -76,11 +76,17 @@ class DiagnosticsActivity : Activity() {
             background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(Color.parseColor("#151C2E")) }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { topMargin = dp(10) }
-            addView(TextView(context).apply {
-                text = "$mark  $title"
-                textSize = 16f
-                setTextColor(Color.parseColor(c))
-                setTypeface(typeface, Typeface.BOLD)
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(android.widget.ImageView(context).apply { setImageDrawable(Icons.drawable(context, mark, Color.parseColor(c), 20)) },
+                    LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(8) })
+                addView(TextView(context).apply {
+                    text = title
+                    textSize = 16f
+                    setTextColor(Color.parseColor(c))
+                    setTypeface(typeface, Typeface.BOLD)
+                })
             })
             if (detail.isNotEmpty()) addView(TextView(context).apply {
                 text = detail
