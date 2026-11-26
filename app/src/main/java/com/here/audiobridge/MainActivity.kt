@@ -107,7 +107,7 @@ class MainActivity : Activity() {
     }
 
     private fun setDot(r: StatusRow, ok: Boolean) {
-        r.dot.background = Ui.rounded(if (ok) PandaPandaUi.C_GREEN else 0xFFEF4444.toInt(), dp(6).toFloat())
+        r.dot.background = Ui.rounded(if (ok) PandaUi.C_GREEN else 0xFFEF4444.toInt(), dp(6).toFloat())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
