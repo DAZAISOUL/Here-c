@@ -59,6 +59,9 @@ class TouchpadService : AccessibilityService() {
     private var cursorLp: WindowManager.LayoutParams? = null
     private var cursorHidden = true
 
+    private var cross: View? = null
+    private var crossWm: WindowManager? = null
+
     private var sx = 0f
     private var sy = 0f
     private var flushScheduled = false
@@ -281,7 +284,50 @@ class TouchpadService : AccessibilityService() {
         }
     }
 
+    /** علامة تصويب (Crosshair) في منتصف الشاشة الخارجية، تُضبط من إعدادات الربط. */
+    fun updateCrosshair(on: Boolean) {
+        removeCrosshair()
+        if (!on || displayId < 0) return
+        try {
+            val display = dm.getDisplay(displayId) ?: return
+            val ctx = createDisplayContext(display)
+            val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+            val sp = getSharedPreferences("audiobridge", Context.MODE_PRIVATE)
+            val sizePx = (sp.getInt("cross_size", 40) * ctx.resources.displayMetrics.density).toInt()
+            val color = MapperSettings.CROSS_COLORS[sp.getInt("cross_color", 0).coerceIn(0, 4)]
+            val view = CrossView(ctx, sp.getInt("cross_type", 0), color)
+            val lp = WindowManager.LayoutParams(
+                sizePx, sizePx,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+                PixelFormat.TRANSLUCENT
+            )
+            lp.gravity = Gravity.TOP or Gravity.START
+            lp.x = screenW / 2 - sizePx / 2
+            lp.y = screenH / 2 - sizePx / 2
+            wm.addView(view, lp)
+            cross = view
+            crossWm = wm
+        } catch (_: Exception) {
+            cross = null
+        }
+    }
+
+    private fun removeCrosshair() {
+        cross?.let {
+            try {
+                crossWm?.removeView(it)
+            } catch (_: Exception) {
+            }
+        }
+        cross = null
+        crossWm = null
+    }
+
     private fun removeCursor() {
+        removeCrosshair()
         val v = cursor
         if (v != null) {
             try {
@@ -540,5 +586,40 @@ private class CursorView(ctx: Context) : View(ctx) {
         }
         canvas.drawPath(p, fill)
         canvas.drawPath(p, stroke)
+    }
+}
+
+private class CrossView(ctx: Context, private val type: Int, private val color: Int) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0xAA000000.toInt() }
+
+    private fun both(c: Canvas, f: (Canvas, Paint) -> Unit) {
+        val w = width / 28f
+        shadow.strokeWidth = w * 2.6f
+        p.strokeWidth = w * 1.4f
+        p.color = color
+        f(c, shadow)
+        f(c, p)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val m = width / 2f
+        val r = m * 0.82f
+        val gap = m * if (type == 3) 0.35f else 0.18f
+        both(canvas) { c, paint ->
+            when (type) {
+                1 -> c.drawCircle(m, m, r * 0.7f, paint)
+                2 -> { paint.style = Paint.Style.FILL; c.drawCircle(m, m, r * 0.16f, paint); paint.style = Paint.Style.STROKE }
+                4 -> {
+                    c.drawCircle(m, m, r * 0.55f, paint)
+                    c.drawLine(m - r, m, m - gap, m, paint); c.drawLine(m + gap, m, m + r, m, paint)
+                    c.drawLine(m, m - r, m, m - gap, paint); c.drawLine(m, m + gap, m, m + r, paint)
+                }
+                else -> {
+                    c.drawLine(m - r, m, m - gap, m, paint); c.drawLine(m + gap, m, m + r, m, paint)
+                    c.drawLine(m, m - r, m, m - gap, paint); c.drawLine(m, m + gap, m, m + r, paint)
+                }
+            }
+        }
     }
 }

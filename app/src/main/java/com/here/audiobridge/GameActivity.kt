@@ -63,6 +63,10 @@ class GameActivity : Activity() {
     private var pollTick = 0
     private val mapper by lazy { InputMapper(this, { gameView?.hub }, { Point(extW, extH) }) }
 
+    private lateinit var overlay: KeymapOverlay
+    private lateinit var infoBar: TextView
+    private val gyro by lazy { GyroFeed(this) { gx, gy -> mapper.handleGyro(gx, gy) } }
+
     private var gameView: GameView? = null
     private var displayId = -1
     private var extW = 0
@@ -116,6 +120,7 @@ class GameActivity : Activity() {
                 }
             }
             render()
+            updateInfoBar()
             if (panel.visibility == View.VISIBLE && ++pollTick % 4 == 0) refreshSwitcher()
             handler.postDelayed(this, 1500)
         }
@@ -162,6 +167,19 @@ class GameActivity : Activity() {
             container,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
+
+        overlay = KeymapOverlay(this, mapper)
+        root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        infoBar = TextView(this).apply {
+            setTextColor(0xFFFFFFFF.toInt())
+            textSize = 11.5f
+            background = Ui.rounded(0x99000000.toInt(), dp(12).toFloat())
+            setPadding(dp(10), dp(4), dp(10), dp(4))
+            visibility = View.GONE
+        }
+        root.addView(infoBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(10), dp(8), 0, 0)
+        })
 
         statusView = TextView(this).apply {
             setTextColor(0xFFBDC8DA.toInt())
@@ -215,6 +233,7 @@ class GameActivity : Activity() {
         val row3 = row(
             "تخطيط التابلت" to { toggleTablet() },
             "الربط: متوقف" to { toggleMapper() },
+            "إعدادات الربط" to { openMapperSettings() },
             "إخفاء اللوحة" to { panel.visibility = View.GONE }
         )
         tabletButton = row3.getChildAt(0) as Button
@@ -312,6 +331,7 @@ class GameActivity : Activity() {
         TouchpadService.instance?.setCursorVisible(false) // لا مؤشر في وضع اللمس
         mapper.reload()
         updateMapperButton()
+        applyMapperExtras()
         resumed = true
         RemoteClient.onChanged = {
             mirrorOn = false
@@ -334,6 +354,8 @@ class GameActivity : Activity() {
     }
 
     override fun onPause() {
+        gyro.stop()
+        TouchpadService.instance?.updateCrosshair(false)
         mapper.releaseAll()
         gameView?.hub?.cancelAll()
         macroPlayer?.stop()
@@ -411,6 +433,7 @@ class GameActivity : Activity() {
         appliedW = 0
         appliedH = 0
         val v = GameView(this, extW, extH, displayId)
+        v.onFeedback = { x, y -> overlay.feedback(x, y) }
         v.fill = true // السطح يملأ شاشة التابلت دائمًا، والمعاينة تتمدد لتملأه
         v.onSurface = { s, w, h ->
             val same = surface === s && surfW == w && surfH == h
@@ -693,6 +716,12 @@ class GameActivity : Activity() {
     // ---------- الربط: يد/كيبورد/ماوس ----------
 
     override fun dispatchKeyEvent(e: KeyEvent): Boolean {
+        if (e.action == KeyEvent.ACTION_DOWN && e.repeatCount == 0 &&
+            e.keyCode == MapperSettings.int(this, "hide_key", KeyEvent.KEYCODE_F9)
+        ) {
+            overlay.hidden = !overlay.hidden
+            return true
+        }
         if (mapper.handleKey(e)) return true
         return super.dispatchKeyEvent(e)
     }
@@ -712,6 +741,27 @@ class GameActivity : Activity() {
         }
     }
 
+    private fun updateInfoBar() {
+        val t = InfoBar.text(this)
+        infoBar.text = t
+        infoBar.visibility = if (t.isEmpty()) View.GONE else View.VISIBLE
+    }
+
+    /** يطبّق إعدادات الربط: الجيروسكوب، علامة التصويب، الطبقة وشريط المعلومات. */
+    private fun applyMapperExtras() {
+        val on = Mapper.enabled(this)
+        if (on && MapperSettings.bool(this, "gyro", false)) gyro.start() else gyro.stop()
+        TouchpadService.instance?.updateCrosshair(on && MapperSettings.bool(this, "cross_on", false))
+        overlay.invalidate()
+        updateInfoBar()
+    }
+
+    private fun openMapperSettings() {
+        MapperSettingsDialog.show(this, onCalibrate = { startActivity(Intent(this, CalibrationActivity::class.java)) }) {
+            applyMapperExtras()
+        }
+    }
+
     private fun updateMapperButton() {
         mapperButton.text = if (Mapper.enabled(this)) "الربط: مفعّل ✓" else "الربط: متوقف"
     }
@@ -720,6 +770,7 @@ class GameActivity : Activity() {
         Mapper.setEnabled(this, !Mapper.enabled(this))
         mapper.reload()
         updateMapperButton()
+        applyMapperExtras()
         if (Mapper.enabled(this) && Mapper.active(this).items.isEmpty()) {
             Toast.makeText(this, "لا توجد أزرار مربوطة بعد. اضغط «تعديل الربط».", Toast.LENGTH_LONG).show()
         }
@@ -934,15 +985,21 @@ class GameView(
     /** مركز اللمس الموحّد: أصابعك + نقاط الربط الافتراضية. */
     val hub = TouchHub(displayId)
 
+    var onFeedback: ((Float, Float) -> Unit)? = null
+
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (RemoteClient.remote == null) return true
         parent?.requestDisallowInterceptTouchEvent(true)
         fun px(i: Int) = (e.getX(i) / width).coerceIn(0f, 1f) * (extW - 1)
         fun py(i: Int) = (e.getY(i) / height).coerceIn(0f, 1f) * (extH - 1)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> hub.down(e.getPointerId(0), px(0), py(0))
+            MotionEvent.ACTION_DOWN -> {
+                onFeedback?.invoke(e.getX(0), e.getY(0))
+                hub.down(e.getPointerId(0), px(0), py(0))
+            }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 val i = e.actionIndex
+                onFeedback?.invoke(e.getX(i), e.getY(i))
                 hub.down(e.getPointerId(i), px(i), py(i))
             }
             MotionEvent.ACTION_MOVE -> {
