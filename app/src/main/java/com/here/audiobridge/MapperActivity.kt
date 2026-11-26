@@ -1,87 +1,135 @@
 package com.here.audiobridge
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Point
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.text.InputType
 import android.view.Gravity
-import android.view.InputDevice
-import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.TextView
 import android.widget.Toast
 import kotlin.math.hypot
 
 /**
- * محرّر الربط: ضع أزرارًا وعصيّ على صورة الشاشة الخارجية، واربط كل واحد بزر يد أو مفتاح
- * كيبورد أو زر ماوس. تُحفظ ملفات مسمّاة ويُفعَّل أحدها من وضع العرض.
+ * محرّر الربط على طريقة Panda: طبقة سوداء فوق صورة الشاشة الخارجية، شريط أدوات عائم،
+ * وأنواع عناصر (زر، عصا، تصويب، تكرار، سحب، ترتيب، ماكرو).
  */
 class MapperActivity : Activity() {
+
+    private enum class Mode { NONE, PLACE, SWIPE_END, ORDER_PTS, MACRO_PICK }
 
     private val profiles by lazy { Mapper.load(this) }
     private lateinit var profile: Mapper.Profile
     private lateinit var editor: EditorView
-    private lateinit var profileBtn: Button
-    private lateinit var enableBtn: Button
-    private var pending: String? = null
-    private lateinit var hint: android.widget.TextView
+    private lateinit var profileChip: TextView
+    private lateinit var toggleBtn: TextView
+    private lateinit var banner: LinearLayout
+    private lateinit var bannerText: TextView
+    private lateinit var bannerDone: TextView
     private var bgFrame: Frame? = null
+
+    private var mode = Mode.NONE
+    private var pendType = ""
+    private var cur: Mapper.Binding? = null
+    private var macroDraft = ""
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = Color.parseColor("#0E1320")
-        window.navigationBarColor = Color.parseColor("#0E1320")
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_FULLSCREEN or
+            View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+        window.statusBarColor = Color.BLACK
+        window.navigationBarColor = Color.BLACK
         val name = Mapper.activeName(this)
         profile = profiles.firstOrNull { it.name == name } ?: profiles[0]
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0E1320"))
-            setPadding(dp(12), dp(30), dp(12), dp(12))
-        }
-        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        profileBtn = btn("") { chooseProfile() }
-        enableBtn = btn("") {
-            Mapper.setEnabled(this, !Mapper.enabled(this))
-            refreshButtons()
-        }
-        top.addView(profileBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(enableBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        top.addView(btn("تحديث الخلفية") { grabBackground() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(top)
-
-        hint = android.widget.TextView(this).apply {
-            textSize = 13f
-            setTextColor(0xFF5EEAD4.toInt())
-            setPadding(dp(4), dp(8), dp(4), dp(8))
-            text = "اختر نوعًا من الأسفل ثم اضغط مكانه على الصورة. اضغط عنصرًا لتعديله، واسحبه لتحريكه."
-        }
-        root.addView(hint)
-
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         editor = EditorView(this)
-        root.addView(editor, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(editor, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        val bottom = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        bottom.addView(btn("+ زر") { arm("BTN", "اضغط على الصورة لوضع الزر") }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bottom.addView(btn("+ عصا") { arm("STICK", "اضغط على الصورة لوضع مركز العصا") }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bottom.addView(btn("+ نظرة ماوس") { arm("LOOK", "اضغط على الصورة لمركز منطقة النظر") }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bottom.addView(btn("مسح الكل") { confirmClear() }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(bottom)
+        // شريط الأدوات العائم
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { setColor(0xD9111111.toInt()); cornerRadius = dp(30).toFloat() }
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+        }
+        profileChip = TextView(this).apply {
+            textSize = 12f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply { setColor(0xFF2A2A2A.toInt()); cornerRadius = dp(18).toFloat() }
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { chooseProfile() }
+        }
+        bar.addView(profileChip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) })
+        bar.addView(tool("⌨") { showItemsList() })
+        bar.addView(tool("＋") { showAddPanel() })
+        bar.addView(tool("⚙") { MapperSettingsDialog.show(this, onCalibrate = null) { editor.invalidate() } })
+        val ok = TextView(this).apply {
+            text = "✓"
+            textSize = 26f
+            setTextColor(Color.BLACK)
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) }
+            setOnClickListener { finishSaving() }
+        }
+        bar.addView(ok, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginStart = dp(4); marginEnd = dp(4) })
+        bar.addView(tool("📷") { grabBackground() })
+        toggleBtn = tool("⏻") {
+            Mapper.setEnabled(this, !Mapper.enabled(this))
+            refresh()
+        }
+        bar.addView(toggleBtn)
+        root.addView(bar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(10) })
+
+        // شريط التعليمات السفلي
+        banner = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = GradientDrawable().apply { setColor(0xE6111111.toInt()); cornerRadius = dp(24).toFloat() }
+            setPadding(dp(16), dp(8), dp(8), dp(8))
+            visibility = View.GONE
+        }
+        bannerText = TextView(this).apply { textSize = 14f; setTextColor(Color.WHITE) }
+        bannerDone = TextView(this).apply {
+            text = "تم ✓"
+            textSize = 14f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            background = PandaUi.rounded(PandaUi.ORANGE, dp(18))
+            setPadding(dp(16), dp(7), dp(16), dp(7))
+            setOnClickListener { finishOrder() }
+        }
+        val cancel = TextView(this).apply {
+            text = "إلغاء"
+            textSize = 14f
+            setTextColor(0xFFBBBBBB.toInt())
+            setPadding(dp(14), dp(7), dp(10), dp(7))
+            setOnClickListener { cancelFlow() }
+        }
+        banner.addView(bannerText)
+        banner.addView(bannerDone, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) })
+        banner.addView(cancel)
+        root.addView(banner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(16) })
 
         setContentView(root)
-        refreshButtons()
+        refresh()
         grabBackground()
     }
 
@@ -90,20 +138,28 @@ class MapperActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun btn(label: String, onClick: () -> Unit) = Button(this).apply {
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onBackPressed() {
+        if (mode != Mode.NONE) cancelFlow() else finishSaving()
+    }
+
+    private fun finishSaving() {
+        save()
+        finish()
+    }
+
+    private fun tool(label: String, onClick: () -> Unit) = TextView(this).apply {
         text = label
-        isAllCaps = false
-        textSize = 13f
-        stateListAnimator = null
+        textSize = 20f
         setTextColor(Color.WHITE)
-        background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.parseColor("#1F2A44")) }
-        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) }
+        gravity = Gravity.CENTER
+        layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
         setOnClickListener { onClick() }
     }
 
-    private fun refreshButtons() {
-        profileBtn.text = "الملف: ${profile.name} ▾"
-        enableBtn.text = if (Mapper.enabled(this)) "الربط: مفعّل ✓" else "الربط: متوقف"
+    private fun refresh() {
+        profileChip.text = "الوضع الحالي: ${profile.name}"
+        toggleBtn.setTextColor(if (Mapper.enabled(this)) 0xFF22C55E.toInt() else 0xFF888888.toInt())
         editor.invalidate()
     }
 
@@ -113,13 +169,24 @@ class MapperActivity : Activity() {
         editor.invalidate()
     }
 
-    private fun arm(type: String, msg: String) {
-        if (profile.items.size >= 12 && type != "LOOK") {
-            Toast.makeText(this, "الحد الأقصى 12 عنصرًا في الملف", Toast.LENGTH_SHORT).show()
+    private fun showBanner(msg: String, done: Boolean = false) {
+        bannerText.text = msg
+        bannerDone.visibility = if (done) View.VISIBLE else View.GONE
+        banner.visibility = View.VISIBLE
+    }
+
+    private fun hideBanner() {
+        banner.visibility = View.GONE
+    }
+
+    private fun cancelFlow() {
+        if (mode == Mode.ORDER_PTS) {
+            finishOrder()
             return
         }
-        pending = type
-        hint.text = msg
+        mode = Mode.NONE
+        cur = null
+        hideBanner()
     }
 
     private fun grabBackground() {
@@ -145,130 +212,348 @@ class MapperActivity : Activity() {
     // ---------- الملفات ----------
 
     private fun chooseProfile() {
-        val names = profiles.map { it.name } + listOf("+ ملف جديد", "حذف هذا الملف")
-        AlertDialog.Builder(this).setTitle("الملفات").setItems(names.toTypedArray()) { _, i ->
-            when {
-                i < profiles.size -> {
-                    profile = profiles[i]
-                    save()
-                    refreshButtons()
-                }
-                i == profiles.size -> newProfile()
-                else -> {
-                    if (profiles.size > 1) {
-                        profiles.remove(profile)
-                        profile = profiles[0]
-                        save()
-                        refreshButtons()
-                    } else Toast.makeText(this, "لا يمكن حذف الملف الوحيد", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }.show()
+        val body = PandaUi.column(this)
+        lateinit var dlg: android.app.AlertDialog
+        for (p in profiles) {
+            body.addView(PandaUi.chip(this, "${p.name}  (${p.items.size})", p === profile) {
+                profile = p
+                save()
+                refresh()
+                dlg.dismiss()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        }
+        body.addView(PandaUi.divider(this))
+        body.addView(PandaUi.chip(this, "＋ ملف جديد") { dlg.dismiss(); newProfile() })
+        body.addView(PandaUi.chip(this, "🗑 حذف هذا الملف") {
+            if (profiles.size > 1) {
+                profiles.remove(profile)
+                profile = profiles[0]
+                save()
+                refresh()
+                dlg.dismiss()
+            } else Toast.makeText(this, "لا يمكن حذف الملف الوحيد", Toast.LENGTH_SHORT).show()
+        }.apply { (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(6) })
+        dlg = PandaUi.dialog(this, "ملفات الربط", body, ok = null, cancel = "إغلاق")
+        dlg.show()
     }
 
     private fun newProfile() {
-        val input = EditText(this).apply { hint = "اسم الملف (مثل PUBG)" }
-        AlertDialog.Builder(this).setTitle("ملف جديد").setView(input)
-            .setPositiveButton("إنشاء") { _, _ ->
-                val n = input.text.toString().trim().ifEmpty { "ملف ${profiles.size + 1}" }
-                val p = Mapper.Profile(n)
-                profiles += p
-                profile = p
-                save()
-                refreshButtons()
-            }.setNegativeButton("إلغاء", null).show()
+        val input = EditText(this).apply {
+            hint = "اسم الملف (مثل PUBG)"
+            inputType = InputType.TYPE_CLASS_TEXT
+            setTextColor(PandaUi.INK)
+        }
+        PandaUi.dialog(this, "ملف جديد", input, ok = "إنشاء", cancel = "إلغاء") {
+            val n = input.text.toString().trim().ifEmpty { "ملف ${profiles.size + 1}" }
+            val p = Mapper.Profile(n)
+            profiles += p
+            profile = p
+            save()
+            refresh()
+        }.show()
     }
 
-    private fun confirmClear() {
-        AlertDialog.Builder(this).setTitle("مسح كل عناصر هذا الملف؟")
-            .setPositiveButton("مسح") { _, _ -> profile.items.clear(); save() }
-            .setNegativeButton("إلغاء", null).show()
+    // ---------- لوحة الإضافة ----------
+
+    private fun showAddPanel() {
+        val body = PandaUi.column(this)
+        body.addView(PandaUi.text(this, "الوضع الحالي: ${profile.name}", 13f, PandaUi.SUB))
+        lateinit var dlg: android.app.AlertDialog
+        val entries = listOf(
+            Triple("BTN", "⌨ زر (Key)", "ضغطة في نقطة"),
+            Triple("STICK", "🕹 عصا (Joystick)", "WASD أو عصا اليد"),
+            Triple("LOOK", "🎯 تصويب (Sight)", "الماوس/العصا اليمنى للنظر"),
+            Triple("MULTI", "⚡ تكرار (Multiply)", "ضغطات سريعة متكررة"),
+            Triple("SWIPE", "↗ سحب (Swipe)", "سحب من نقطة إلى نقطة"),
+            Triple("ORDER", "①② ترتيب (Order)", "ضغطات بالتسلسل"),
+            Triple("MACRO", "📜 ماكرو (Macro)", "سكربت أوامر")
+        )
+        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        for (pair in entries.chunked(2)) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((type, title, sub) in pair) {
+                val cell = PandaUi.column(this).apply {
+                    background = PandaUi.rounded(PandaUi.BG, dp(14))
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    addView(PandaUi.text(this@MapperActivity, title, 14f, PandaUi.INK, true))
+                    addView(PandaUi.text(this@MapperActivity, sub, 11f, PandaUi.SUB))
+                    setOnClickListener { dlg.dismiss(); arm(type) }
+                }
+                row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    setMargins(dp(3), dp(3), dp(3), dp(3))
+                })
+            }
+            if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            grid.addView(row)
+        }
+        body.addView(grid)
+        body.addView(PandaUi.chip(this, "↺ مسح الكل (Reset)") {
+            dlg.dismiss()
+            PandaUi.dialog(this, "مسح كل عناصر هذا الملف؟", View(this), ok = "مسح", cancel = "إلغاء") {
+                profile.items.clear(); save()
+            }.show()
+        }.apply { (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(8) })
+        dlg = PandaUi.dialog(this, "إضافة مفتاح", body, ok = null, cancel = "إغلاق")
+        dlg.show()
     }
 
-    // ---------- إضافة وتعديل ----------
+    private fun showItemsList() {
+        val body = PandaUi.column(this)
+        lateinit var dlg: android.app.AlertDialog
+        if (profile.items.isEmpty()) body.addView(PandaUi.text(this, "لا توجد عناصر بعد. اضغط ＋ لإضافة.", 14f, PandaUi.SUB))
+        for (b in profile.items.toList()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6), 0, dp(6))
+            }
+            val t = PandaUi.text(this, "${Mapper.typeLabel(b.type)} · ${Mapper.label(b.input)}", 15f)
+            t.setOnClickListener { dlg.dismiss(); options(b) }
+            row.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            row.addView(PandaUi.ghost(this, "✕") {
+                profile.items.remove(b); save(); dlg.dismiss(); showItemsList()
+            })
+            body.addView(row)
+        }
+        dlg = PandaUi.dialog(this, "عناصر ${profile.name}", body, ok = null, cancel = "إغلاق")
+        dlg.show()
+    }
+
+    // ---------- وضع العنصر ----------
+
+    private fun arm(type: String) {
+        if (profile.items.size >= 12 && type != "LOOK") {
+            Toast.makeText(this, "الحد الأقصى 12 عنصرًا في الملف", Toast.LENGTH_SHORT).show()
+            return
+        }
+        mode = Mode.PLACE
+        pendType = type
+        showBanner(
+            when (type) {
+                "STICK" -> "اضغط على الصورة لوضع مركز العصا"
+                "LOOK" -> "اضغط على الصورة لمركز منطقة التصويب"
+                "SWIPE" -> "اضغط على الصورة لنقطة بداية السحب"
+                "ORDER" -> "اضغط على الصورة لنقطة الضغطة الأولى"
+                else -> "اضغط على الصورة لوضع العنصر"
+            }
+        )
+    }
 
     private fun place(type: String, fx: Float, fy: Float) {
-        pending = null
-        hint.text = "اضغط عنصرًا لتعديله، واسحبه لتحريكه."
+        mode = Mode.NONE
+        hideBanner()
         when (type) {
-            "BTN" -> captureInput("اضغط الآن الزر المراد ربطه على اليد أو الكيبورد، أو اختر زر الماوس من الأسفل.") { input ->
-                profile.items += Mapper.Binding("BTN", fx, fy, 0.04f, input)
+            "BTN" -> InputCapture.ask(this, "اضغط الزر المراد ربطه على اليد أو الكيبورد، أو اختر زر الماوس.") { input ->
+                profile.items += Mapper.Binding("BTN", fx, fy, 0.07f, input)
                 save()
             }
-            "STICK" -> {
-                val labels = arrayOf("عصا اليد اليسرى", "عصا اليد اليمنى", "W A S D", "أسهم الاتجاهات")
-                val ids = arrayOf("S:LEFT", "S:RIGHT", "S:WASD", "S:ARROWS")
-                AlertDialog.Builder(this).setTitle("مصدر العصا").setItems(labels) { _, i ->
-                    profile.items += Mapper.Binding("STICK", fx, fy, 0.14f, ids[i])
+            "STICK" -> chooseSource(fx, fy, "STICK", 0.16f,
+                listOf("عصا اليد اليسرى" to "S:LEFT", "عصا اليد اليمنى" to "S:RIGHT", "W A S D" to "S:WASD", "أسهم الاتجاهات" to "S:ARROWS"))
+            "LOOK" -> chooseSource(fx, fy, "LOOK", 0.25f,
+                listOf("حركة الماوس" to "M:LOOK", "العصا اليمنى لليد" to "S:RIGHT"))
+            "MULTI" -> InputCapture.ask(this, "اضغط الزر الذي يكرّر الضغط أثناء الإمساك به.") { input ->
+                askRate(10) { rate ->
+                    profile.items += Mapper.Binding("MULTI", fx, fy, 0.07f, input, rate.toString())
                     save()
-                }.show()
+                }
             }
-            "LOOK" -> {
-                profile.items.removeAll { it.type == "LOOK" }
-                profile.items += Mapper.Binding("LOOK", fx, fy, 0.25f, "M:LOOK")
-                save()
-                Toast.makeText(this, "في وضع العرض اضغط «التقاط الماوس» ليتحكم الماوس بالنظر", Toast.LENGTH_LONG).show()
+            "SWIPE" -> InputCapture.ask(this, "اضغط الزر الذي ينفّذ السحب.") { input ->
+                cur = Mapper.Binding("SWIPE", fx, fy, 0.07f, input, "$fx,$fy,300")
+                mode = Mode.SWIPE_END
+                showBanner("الآن اضغط على الصورة لنقطة نهاية السحب")
+            }
+            "ORDER" -> InputCapture.ask(this, "اضغط الزر الذي يشغّل التسلسل.") { input ->
+                val b = Mapper.Binding("ORDER", fx, fy, 0.07f, input, "120")
+                profile.items += b
+                cur = b
+                mode = Mode.ORDER_PTS
+                showBanner("اضغط النقاط التالية بالترتيب ثم «تم»", done = true)
+                editor.invalidate()
+            }
+            "MACRO" -> InputCapture.ask(this, "اضغط الزر الذي يشغّل الماكرو.") { input ->
+                val b = Mapper.Binding("MACRO", fx, fy, 0.07f, input, "")
+                macroDraft = "# click x y | hold x y ms | multiclick x y n gap | slide x1 y1 x2 y2 ms | wait ms\n"
+                macroEditor(b, true)
             }
         }
     }
+
+    private fun chooseSource(fx: Float, fy: Float, type: String, r: Float, opts: List<Pair<String, String>>) {
+        val body = PandaUi.column(this)
+        lateinit var dlg: android.app.AlertDialog
+        for ((label, id) in opts) {
+            body.addView(PandaUi.chip(this, label) {
+                dlg.dismiss()
+                if (type == "LOOK") profile.items.removeAll { it.type == "LOOK" }
+                profile.items += Mapper.Binding(type, fx, fy, r, id)
+                save()
+                if (type == "LOOK") Toast.makeText(this, "في وضع العرض اضغط «التقاط الماوس» ليتحكم الماوس بالنظر", Toast.LENGTH_LONG).show()
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        }
+        dlg = PandaUi.dialog(this, "مصدر الإدخال", body, ok = null, cancel = "إلغاء")
+        dlg.show()
+    }
+
+    private fun askRate(def: Int, onOk: (Int) -> Unit) {
+        var v = def
+        val row = PandaUi.seekRow(this, "عدد الضغطات في الثانية", 1, 40, def, { "$it" }) { v = it }
+        PandaUi.dialog(this, "سرعة التكرار", row, ok = "موافق", cancel = "إلغاء") { onOk(v) }.show()
+    }
+
+    private fun askMs(title: String, def: Int, lo: Int, hi: Int, onOk: (Int) -> Unit) {
+        var v = def
+        val row = PandaUi.seekRow(this, "المدة", lo, hi, def, { "$it ms" }) { v = it }
+        PandaUi.dialog(this, title, row, ok = "موافق", cancel = "إلغاء") { onOk(v) }.show()
+    }
+
+    private fun finishOrder() {
+        mode = Mode.NONE
+        hideBanner()
+        val b = cur
+        cur = null
+        if (b != null) {
+            val interval = b.data.split(";").firstOrNull()?.toIntOrNull() ?: 120
+            askMs("الفاصل بين الضغطات", interval, 20, 1500) { ms ->
+                b.data = ms.toString() + b.data.substringAfter(";", "").let { if (it.isEmpty()) "" else ";$it" }
+                save()
+            }
+            save()
+        }
+    }
+
+    /** محرّر الماكرو: سكربت نصي + أزرار إدراج أوامر + التقاط نقطة من الصورة. */
+    private fun macroEditor(b: Mapper.Binding, isNew: Boolean) {
+        val body = PandaUi.column(this)
+        val et = EditText(this).apply {
+            setText(macroDraft.ifEmpty { b.data })
+            typeface = Typeface.MONOSPACE
+            textSize = 13f
+            setTextColor(PandaUi.INK)
+            minLines = 6
+            gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            background = PandaUi.rounded(PandaUi.BG, dp(10))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        body.addView(et)
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0) }
+        val hs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(chips) }
+        fun cmd(label: String, line: String) = PandaUi.chip(this, label) {
+            et.append((if (et.text.isEmpty() || et.text.endsWith("\n")) "" else "\n") + line + "\n")
+        }.also { chips.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }) }
+        cmd("click", "click 0.5 0.5")
+        cmd("hold", "hold 0.5 0.5 500")
+        cmd("multiclick", "multiclick 0.5 0.5 5 60")
+        cmd("slide", "slide 0.3 0.5 0.7 0.5 300")
+        cmd("wait", "wait 200")
+        body.addView(hs)
+        body.addView(PandaUi.chip(this, "📍 إدراج click من نقطة على الصورة") {
+            macroDraft = et.text.toString()
+            cur = b
+            pickIsNew = isNew
+            // نغلق الحوار الحالي عبر نافذته ثم ننتظر الضغط على الصورة
+            lastMacroDialog?.dismiss()
+            mode = Mode.MACRO_PICK
+            showBanner("اضغط على الصورة لإدراج نقطة")
+        }.apply { (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(8) })
+        body.addView(PandaUi.text(this, "الإحداثيات من 0 إلى 1 (نسبة من الشاشة) أو بكسلات. السطر الذي يبدأ بـ # تعليق.", 11f, PandaUi.SUB))
+        val dlg = PandaUi.dialog(this, "ماكرو: ${Mapper.label(b.input)}", body, ok = "حفظ", cancel = "إلغاء") {
+            b.data = et.text.toString()
+            if (isNew && b !in profile.items) profile.items += b
+            macroDraft = ""
+            save()
+        }
+        lastMacroDialog = dlg
+        dlg.show()
+    }
+
+    private var lastMacroDialog: android.app.AlertDialog? = null
+    private var pickIsNew = false
 
     private fun options(b: Mapper.Binding) {
-        val items = ArrayList<String>()
-        if (b.type != "LOOK") items += "إعادة ربط الإدخال (${Mapper.label(b.input)})"
-        if (b.type != "BTN") { items += "تكبير المنطقة"; items += "تصغير المنطقة" }
-        items += "حذف"
-        AlertDialog.Builder(this).setTitle(if (b.type == "BTN") "زر: ${Mapper.label(b.input)}" else Mapper.label(b.input))
-            .setItems(items.toTypedArray()) { _, i ->
-                when (items[i]) {
-                    "تكبير المنطقة" -> b.radius = (b.radius * 1.2f).coerceAtMost(0.45f)
-                    "تصغير المنطقة" -> b.radius = (b.radius / 1.2f).coerceAtLeast(0.05f)
-                    "حذف" -> profile.items.remove(b)
-                    else -> {
-                        if (b.type == "BTN") {
-                            captureInput("اضغط الزر الجديد.") { b.input = it; save() }
-                        } else {
-                            val labels = arrayOf("عصا اليد اليسرى", "عصا اليد اليمنى", "W A S D", "أسهم الاتجاهات")
-                            val ids = arrayOf("S:LEFT", "S:RIGHT", "S:WASD", "S:ARROWS")
-                            AlertDialog.Builder(this).setItems(labels) { _, k -> b.input = ids[k]; save() }.show()
-                        }
+        val body = PandaUi.column(this)
+        lateinit var dlg: android.app.AlertDialog
+        fun item(label: String, f: () -> Unit) = body.addView(
+            PandaUi.chip(this, label) { dlg.dismiss(); f() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) }
+        )
+        if (b.type in Mapper.PRESS_TYPES) item("إعادة ربط الإدخال (${Mapper.label(b.input)})") {
+            InputCapture.ask(this, "اضغط الزر الجديد.") { b.input = it; save() }
+        }
+        if (b.type == "STICK") item("تغيير مصدر العصا") {
+            val opts = listOf("عصا اليد اليسرى" to "S:LEFT", "عصا اليد اليمنى" to "S:RIGHT", "W A S D" to "S:WASD", "أسهم الاتجاهات" to "S:ARROWS")
+            val bd = PandaUi.column(this)
+            lateinit var d2: android.app.AlertDialog
+            for ((l, id) in opts) bd.addView(PandaUi.chip(this, l) { b.input = id; save(); d2.dismiss() },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+            d2 = PandaUi.dialog(this, "مصدر العصا", bd, ok = null, cancel = "إلغاء"); d2.show()
+        }
+        if (b.type == "LOOK") item("تبديل المصدر (ماوس ↔ عصا يمنى)") {
+            b.input = if (b.input == "M:LOOK") "S:RIGHT" else "M:LOOK"; save()
+        }
+        when (b.type) {
+            "MULTI" -> item("سرعة التكرار") { askRate(b.data.toIntOrNull() ?: 10) { b.data = it.toString(); save() } }
+            "SWIPE" -> {
+                item("إعادة تحديد نقطة النهاية") {
+                    cur = b; mode = Mode.SWIPE_END
+                    showBanner("اضغط على الصورة لنقطة نهاية السحب")
+                }
+                item("مدة السحب") {
+                    val p = b.data.split(",")
+                    askMs("مدة السحب", p.getOrNull(2)?.toIntOrNull() ?: 300, 50, 1500) { ms ->
+                        b.data = "${p.getOrNull(0) ?: b.fx},${p.getOrNull(1) ?: b.fy},$ms"; save()
                     }
                 }
-                save()
-            }.show()
+            }
+            "ORDER" -> {
+                item("إعادة تعيين النقاط") {
+                    b.data = b.data.substringBefore(";")
+                    cur = b; mode = Mode.ORDER_PTS
+                    showBanner("اضغط النقاط بالترتيب ثم «تم»", done = true)
+                    editor.invalidate()
+                }
+                item("الفاصل بين الضغطات") {
+                    askMs("الفاصل بين الضغطات", b.data.substringBefore(";").toIntOrNull() ?: 120, 20, 1500) { ms ->
+                        b.data = ms.toString() + (if (b.data.contains(";")) ";" + b.data.substringAfter(";") else ""); save()
+                    }
+                }
+            }
+            "MACRO" -> item("تعديل السكربت") { macroDraft = ""; macroEditor(b, false) }
+        }
+        item("🗑 حذف") { profile.items.remove(b); save() }
+        dlg = PandaUi.dialog(this, "${Mapper.typeLabel(b.type)}: ${Mapper.label(b.input)}", body, ok = null, cancel = "إغلاق")
+        dlg.show()
     }
 
-    /** ينتظر ضغطة زر يد/مفتاح/زناد، أو اختيار زر ماوس من أزرار الحوار. */
-    private fun captureInput(msg: String, onGot: (String) -> Unit) {
-        var done = false
-        lateinit var dlg: AlertDialog
-        fun got(i: String) {
-            if (done) return
-            done = true
-            if (dlg.isShowing) dlg.dismiss()
-            onGot(i)
-        }
-        dlg = AlertDialog.Builder(this).setTitle("اربط إدخالًا").setMessage(msg)
-            .setPositiveButton("ماوس يسار", null)
-            .setNeutralButton("ماوس يمين", null)
-            .setNegativeButton("إلغاء", null)
-            .create()
-        dlg.setOnKeyListener { _, code, ev ->
-            if (ev.action == KeyEvent.ACTION_DOWN && code != KeyEvent.KEYCODE_BACK) {
-                got("K:$code")
-                true
-            } else false
-        }
-        dlg.show()
-        dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { got("M:LEFT") }
-        dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { got("M:RIGHT") }
-        dlg.window?.decorView?.setOnGenericMotionListener { _, ev ->
-            if (ev.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK) {
-                val l2 = maxOf(ev.getAxisValue(MotionEvent.AXIS_LTRIGGER), ev.getAxisValue(MotionEvent.AXIS_BRAKE))
-                val r2 = maxOf(ev.getAxisValue(MotionEvent.AXIS_RTRIGGER), ev.getAxisValue(MotionEvent.AXIS_GAS))
-                if (l2 > 0.6f) { got("A:L2"); return@setOnGenericMotionListener true }
-                if (r2 > 0.6f) { got("A:R2"); return@setOnGenericMotionListener true }
+    /** ضغطة على الصورة أثناء تدفّق متعدد الخطوات. */
+    private fun canvasTap(fx: Float, fy: Float) {
+        when (mode) {
+            Mode.PLACE -> place(pendType, fx, fy)
+            Mode.SWIPE_END -> {
+                val b = cur ?: return
+                val ms = b.data.split(",").getOrNull(2)?.toIntOrNull() ?: 300
+                mode = Mode.NONE
+                hideBanner()
+                askMs("مدة السحب", ms, 50, 1500) { v ->
+                    b.data = "$fx,$fy,$v"
+                    if (b !in profile.items) profile.items += b
+                    cur = null
+                    save()
+                }
             }
-            false
+            Mode.ORDER_PTS -> {
+                val b = cur ?: return
+                b.data = b.data + ";%.4f,%.4f".format(java.util.Locale.US, fx, fy)
+                editor.invalidate()
+            }
+            Mode.MACRO_PICK -> {
+                val b = cur ?: return
+                macroDraft += "click %.3f %.3f\n".format(java.util.Locale.US, fx, fy)
+                mode = Mode.NONE
+                hideBanner()
+                macroEditor(b, pickIsNew)
+            }
+            Mode.NONE -> {}
         }
     }
 
@@ -276,16 +561,17 @@ class MapperActivity : Activity() {
 
     private inner class EditorView(ctx: Context) : View(ctx) {
         var bg: android.graphics.Bitmap? = null
-        private val grid = Paint().apply { color = 0x22FFFFFF; strokeWidth = 1f }
+        private val painter = KeymapPainter(resources.displayMetrics.density)
         private val fillP = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val ringP = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat() }
-        private val txt = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.WHITE; textSize = dp(11).toFloat(); textAlign = Paint.Align.CENTER
-        }
+        private val bgP = Paint().apply { alpha = 120 }
+        private val grid = Paint().apply { color = 0x18FFFFFF; strokeWidth = 1f }
         private var dragging: Mapper.Binding? = null
+        private var resizing: Mapper.Binding? = null
         private var moved = false
         private var dx = 0f
         private var dy = 0f
+        private val area = RectF()
+
         private val ratio: Float
             get() {
                 val ext = ExternalLauncher.externalDisplay(context)
@@ -297,9 +583,8 @@ class MapperActivity : Activity() {
                 }
                 return 16f / 9f
             }
-        private val area = RectF()
 
-        override fun onDraw(c: Canvas) {
+        private fun layoutArea() {
             val w = width.toFloat()
             val h = height.toFloat()
             val r = ratio
@@ -307,49 +592,27 @@ class MapperActivity : Activity() {
             var ah = w / r
             if (ah > h) { ah = h; aw = h * r }
             area.set((w - aw) / 2, (h - ah) / 2, (w + aw) / 2, (h + ah) / 2)
-            fillP.color = Color.parseColor("#111827")
-            c.drawRoundRect(area, dp(10).toFloat(), dp(10).toFloat(), fillP)
-            bg?.let { c.drawBitmap(it, null, area, Paint().apply { alpha = 150 }) }
+        }
+
+        override fun onDraw(c: Canvas) {
+            layoutArea()
+            fillP.color = 0xFF0B0B0B.toInt()
+            c.drawRect(area, fillP)
+            bg?.let { c.drawBitmap(it, null, area, bgP) }
             for (i in 1 until 10) {
                 c.drawLine(area.left + area.width() * i / 10, area.top, area.left + area.width() * i / 10, area.bottom, grid)
                 c.drawLine(area.left, area.top + area.height() * i / 10, area.right, area.top + area.height() * i / 10, grid)
             }
-            for (b in profile.items) {
-                val x = area.left + b.fx * area.width()
-                val y = area.top + b.fy * area.height()
-                val rad = b.radius * area.height()
-                when (b.type) {
-                    "BTN" -> {
-                        fillP.color = 0xCC2DD4BF.toInt()
-                        c.drawCircle(x, y, dp(22).toFloat(), fillP)
-                        c.drawText(Mapper.label(b.input).take(9), x, y + dp(4), txt.apply { color = Color.parseColor("#04302B") })
-                    }
-                    "STICK" -> {
-                        ringP.color = 0xFF60A5FA.toInt()
-                        fillP.color = 0x3360A5FA
-                        c.drawCircle(x, y, rad, fillP)
-                        c.drawCircle(x, y, rad, ringP)
-                        fillP.color = 0xFF60A5FA.toInt()
-                        c.drawCircle(x, y, dp(8).toFloat(), fillP)
-                        c.drawText(Mapper.label(b.input), x, y + rad + dp(14), txt.apply { color = Color.WHITE })
-                    }
-                    else -> {
-                        ringP.color = 0xFFFBBF24.toInt()
-                        fillP.color = 0x33FBBF24
-                        c.drawCircle(x, y, rad, fillP)
-                        c.drawCircle(x, y, rad, ringP)
-                        c.drawText("نظرة (ماوس)", x, y + dp(4), txt.apply { color = Color.WHITE })
-                    }
-                }
-            }
+            painter.draw(c, area, profile.items, 1f, editing = true)
+            val sb = cur
+            if (mode == Mode.SWIPE_END && sb != null) painter.draw(c, area, listOf(sb), 1f)
         }
 
-        private fun hit(x: Float, y: Float): Mapper.Binding? {
+        private fun near(x: Float, y: Float, p: Pair<Float, Float>, r: Float) = hypot(x - p.first, y - p.second) <= r
+
+        private fun hitBody(x: Float, y: Float): Mapper.Binding? {
             for (b in profile.items.reversed()) {
-                val bx = area.left + b.fx * area.width()
-                val by = area.top + b.fy * area.height()
-                val limit = if (b.type == "BTN") dp(26).toFloat() else maxOf(dp(26).toFloat(), b.radius * area.height())
-                if (hypot(x - bx, y - by) <= limit) return b
+                if (hypot(x - painter.cx(b, area), y - painter.cy(b, area)) <= painter.rad(b, area)) return b
             }
             return null
         }
@@ -357,29 +620,58 @@ class MapperActivity : Activity() {
         override fun onTouchEvent(e: MotionEvent): Boolean {
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    dragging = if (pending == null) hit(e.x, e.y) else null
                     moved = false
+                    dragging = null
+                    resizing = null
+                    if (mode != Mode.NONE) return true
+                    // شارة الحذف أولاً ثم المقبض ثم الجسم
+                    for (b in profile.items.reversed()) {
+                        if (near(e.x, e.y, painter.badge(b, area), dp(16).toFloat())) {
+                            profile.items.remove(b)
+                            save()
+                            return true
+                        }
+                    }
+                    for (b in profile.items.reversed()) {
+                        if (near(e.x, e.y, painter.handle(b, area), dp(16).toFloat())) {
+                            resizing = b
+                            return true
+                        }
+                    }
+                    dragging = hitBody(e.x, e.y)
                     dragging?.let {
-                        dx = e.x - (area.left + it.fx * area.width())
-                        dy = e.y - (area.top + it.fy * area.height())
+                        dx = e.x - painter.cx(it, area)
+                        dy = e.y - painter.cy(it, area)
                     }
                 }
-                MotionEvent.ACTION_MOVE -> dragging?.let {
-                    if (hypot(e.x - (area.left + it.fx * area.width()) - dx, e.y - (area.top + it.fy * area.height()) - dy) > dp(6)) moved = true
-                    if (moved) {
-                        it.fx = ((e.x - dx - area.left) / area.width()).coerceIn(0f, 1f)
-                        it.fy = ((e.y - dy - area.top) / area.height()).coerceIn(0f, 1f)
+                MotionEvent.ACTION_MOVE -> {
+                    resizing?.let {
+                        val r = hypot(e.x - painter.cx(it, area), e.y - painter.cy(it, area)) / 1.02f
+                        it.radius = (r / area.height()).coerceIn(0.03f, 0.45f)
                         invalidate()
+                        return true
+                    }
+                    dragging?.let {
+                        if (hypot(e.x - painter.cx(it, area) - dx, e.y - painter.cy(it, area) - dy) > dp(6)) moved = true
+                        if (moved) {
+                            it.fx = ((e.x - dx - area.left) / area.width()).coerceIn(0f, 1f)
+                            it.fy = ((e.y - dy - area.top) / area.height()).coerceIn(0f, 1f)
+                            invalidate()
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP -> {
+                    val rs = resizing
                     val d = dragging
-                    if (d != null) {
-                        if (moved) save() else options(d)
-                    } else if (pending != null && area.contains(e.x, e.y)) {
-                        place(pending!!, ((e.x - area.left) / area.width()).coerceIn(0f, 1f), ((e.y - area.top) / area.height()).coerceIn(0f, 1f))
-                    }
                     dragging = null
+                    resizing = null
+                    if (rs != null) {
+                        save()
+                    } else if (d != null) {
+                        if (moved) save() else options(d)
+                    } else if (mode != Mode.NONE && area.contains(e.x, e.y)) {
+                        canvasTap(((e.x - area.left) / area.width()).coerceIn(0f, 1f), ((e.y - area.top) / area.height()).coerceIn(0f, 1f))
+                    }
                 }
             }
             return true
