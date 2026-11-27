@@ -392,12 +392,32 @@ class MainActivity : Activity() {
         }
     }
 
+    /** يشغّل اللعبة على الشاشة الكبيرة ثم يفتح المحرر فوق لقطة حيّة منها (ينشئ ملفًا باسم اللعبة إن لم يوجد). */
+    private fun editOnGame(pkg: String) {
+        var name = prefs.getString("gp_$pkg", null)
+        val all = Mapper.load(this)
+        if (name == null || all.none { it.name == name }) {
+            name = AppPicker.label(this, pkg)
+            if (all.none { it.name == name }) { all += Mapper.Profile(name); Mapper.save(this, all) }
+            prefs.edit().putString("gp_$pkg", name).apply()
+        }
+        Mapper.setActive(this, name)
+        val msg = ExternalLauncher.launch(this, packageManager.getLaunchIntentForPackage(pkg))
+        statusView.text = msg
+        if (!msg.startsWith("فُتح")) return
+        Toast.makeText(this, "انتظر ظهور اللعبة على الشاشة الكبيرة…", Toast.LENGTH_LONG).show()
+        handler.postDelayed({
+            startActivity(Intent(this, MapperActivity::class.java).putExtra("profile", name))
+        }, 4500)
+        renderGames()
+    }
+
     private fun gameOptions(pkg: String) {
         val body = PandaUi.column(this)
         lateinit var dlg: AlertDialog
         body.addView(PandaUi.iconChip(this, Ic.GAMEPAD, "اختيار ملف الربط لهذه اللعبة") { dlg.dismiss(); chooseGameProfile(pkg) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
-        body.addView(PandaUi.iconChip(this, Ic.PENCIL, "تعديل الربط") { dlg.dismiss(); startActivity(Intent(this, MapperActivity::class.java)) },
+        body.addView(PandaUi.iconChip(this, Ic.PENCIL, "تعديل الربط على اللعبة المفتوحة") { dlg.dismiss(); editOnGame(pkg) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
         body.addView(PandaUi.iconChip(this, Ic.TRASH, "إزالة من ألعابي", danger = true) {
             dlg.dismiss()

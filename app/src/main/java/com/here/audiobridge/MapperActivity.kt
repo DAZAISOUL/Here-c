@@ -54,7 +54,7 @@ class MapperActivity : Activity() {
             View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
         window.statusBarColor = Color.BLACK
         window.navigationBarColor = Color.BLACK
-        val name = Mapper.activeName(this)
+        val name = intent.getStringExtra("profile") ?: Mapper.activeName(this)
         profile = profiles.firstOrNull { it.name == name } ?: profiles[0]
 
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
@@ -228,8 +228,109 @@ class MapperActivity : Activity() {
                 dlg.dismiss()
             } else Toast.makeText(this, "لا يمكن حذف الملف الوحيد", Toast.LENGTH_SHORT).show()
         }.apply { (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(6) })
+        body.addView(PandaUi.divider(this))
+        body.addView(PandaUi.text(this, "مشاركة وإرسال", 12f, PandaUi.SUB, true).apply { setPadding(0, dp(4), 0, dp(6)) })
+        val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) } }
+        body.addView(PandaUi.iconChip(this, Ic.CAMERA, "حفظ لقطة اللعبة بشبكة إحداثيات (للإرسال لـ Claude)") { dlg.dismiss(); saveGridShot() }, lp())
+        body.addView(PandaUi.iconChip(this, Ic.CODE, "نسخ هذا الملف كنص") { dlg.dismiss(); copyProfile() }, lp())
+        body.addView(PandaUi.iconChip(this, Ic.FOLDER, "استيراد ملف من نص") { dlg.dismiss(); importDialog() }, lp())
         dlg = PandaUi.dialog(this, "ملفات الربط", body, ok = null, cancel = "إغلاق")
         dlg.show()
+    }
+
+    private fun copyProfile() {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("keymap", Mapper.exportText(profile)))
+        Toast.makeText(this, "نُسخ الملف «${profile.name}» إلى الحافظة", Toast.LENGTH_LONG).show()
+    }
+
+    private fun importDialog() {
+        val body = PandaUi.column(this)
+        val et = EditText(this).apply {
+            hint = "الصق هنا الإعدادات التي أعطاك إياها Claude"
+            typeface = Typeface.MONOSPACE
+            textSize = 12f
+            setTextColor(PandaUi.INK)
+            minLines = 8
+            gravity = Gravity.TOP
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            background = PandaUi.rounded(PandaUi.BG, dp(10))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        body.addView(et)
+        body.addView(PandaUi.iconChip(this, Ic.CODE, "لصق من الحافظة") {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+            val t = cm.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+            if (t.isBlank()) Toast.makeText(this, "الحافظة فارغة", Toast.LENGTH_SHORT).show() else et.setText(t)
+        }.apply { (layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = dp(8) })
+        PandaUi.dialog(this, "استيراد ملف ربط", body, ok = "استيراد", cancel = "إلغاء") {
+            val (list, warn) = Mapper.parseText(et.text.toString())
+            if (list.isEmpty()) {
+                PandaUi.dialog(this, "تعذّر الاستيراد", PandaUi.text(this, warn.joinToString("\n"), 13f), ok = "حسنًا").show()
+            } else {
+                for (p in list) {
+                    var n = p.name
+                    var k = 2
+                    while (profiles.any { it.name == n }) n = "${p.name} ($k)".also { k++ }
+                    p.name = n
+                    profiles += p
+                    profile = p
+                }
+                save()
+                refresh()
+                val msg = "تم استيراد ${list.sumOf { it.items.size }} عنصر" + if (warn.isNotEmpty()) " — مع ${warn.size} تحذير" else ""
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                if (warn.isNotEmpty()) PandaUi.dialog(this, "تحذيرات الاستيراد", PandaUi.text(this, warn.joinToString("\n"), 13f), ok = "حسنًا").show()
+            }
+        }.show()
+    }
+
+    /** يحفظ لقطة الشاشة الخارجية في المعرض: نسخة عادية ونسخة بشبكة 10% مع أرقام لتحديد المواضع بدقة. */
+    private fun saveGridShot() {
+        val f = bgFrame
+        if (f == null) {
+            Toast.makeText(this, "لا توجد لقطة بعد. افتح اللعبة على الشاشة الكبيرة ثم اضغط أيقونة الكاميرا", Toast.LENGTH_LONG).show()
+            return
+        }
+        val src = f.bitmap
+        Thread {
+            try {
+                val plain = src.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                val grid = src.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
+                val w = grid.width.toFloat()
+                val h = grid.height.toFloat()
+                val c = Canvas(grid)
+                val unit = w / 1000f
+                val ln = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCCFFEB3B.toInt(); strokeWidth = maxOf(1.5f, unit * 1.6f) }
+                val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = unit * 20f; typeface = Typeface.DEFAULT_BOLD }
+                val edge = Paint(fill).apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = unit * 4f }
+                for (i in 1..9) {
+                    val x = w * i / 10f
+                    val y = h * i / 10f
+                    c.drawLine(x, 0f, x, h, ln)
+                    c.drawLine(0f, y, w, y, ln)
+                    val t = "0.$i"
+                    c.drawText(t, x + unit * 4, unit * 24, edge); c.drawText(t, x + unit * 4, unit * 24, fill)
+                    c.drawText(t, unit * 4, y - unit * 6, edge); c.drawText(t, unit * 4, y - unit * 6, fill)
+                    c.drawText(t, x + unit * 4, h - unit * 8, edge); c.drawText(t, x + unit * 4, h - unit * 8, fill)
+                }
+                val stamp = System.currentTimeMillis()
+                fun store(bmp: android.graphics.Bitmap, name: String) {
+                    val cv = android.content.ContentValues().apply {
+                        put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                        put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                        put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/HereBridge")
+                    }
+                    val uri = contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv) ?: return
+                    contentResolver.openOutputStream(uri)?.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                }
+                store(grid, "game_grid_$stamp.png")
+                store(plain, "game_plain_$stamp.png")
+                runOnUiThread { Toast.makeText(this, "حُفظت صورتان في المعرض (مجلد HereBridge). أرسل لي صورة الشبكة game_grid", Toast.LENGTH_LONG).show() }
+            } catch (t: Throwable) {
+                runOnUiThread { Toast.makeText(this, "تعذّر الحفظ: ${t.message}", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
     }
 
     private fun newProfile() {

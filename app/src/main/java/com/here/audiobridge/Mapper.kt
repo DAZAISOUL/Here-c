@@ -92,6 +92,131 @@ object Mapper {
         return all.firstOrNull { it.name == n } ?: all[0]
     }
 
+    // ---------- تبادل الملفات كنص (نسخ/لصق/استيراد) ----------
+
+    private val TYPES = setOf("BTN", "STICK", "LOOK", "MULTI", "SWIPE", "ORDER", "MACRO")
+    private val FIXED = setOf("A:L2", "A:R2", "M:LEFT", "M:RIGHT", "M:MID", "M:LOOK", "S:LEFT", "S:RIGHT", "S:WASD", "S:ARROWS")
+
+    /** يقبل صيغًا ودّية: K:SPACE و K:W و K:BUTTON_A و K:SHIFT و A:R2 و M:LEFT و S:WASD ... */
+    fun normalizeInput(raw: String): String? {
+        val u = raw.trim().uppercase()
+        if (u.startsWith("K:")) {
+            var n = u.substring(2).trim()
+            n.toIntOrNull()?.let { return "K:$it" }
+            n = n.removePrefix("KEYCODE_")
+            n = when (n) {
+                "SHIFT" -> "SHIFT_LEFT"; "CTRL" -> "CTRL_LEFT"; "ALT" -> "ALT_LEFT"
+                "ESC" -> "ESCAPE"; "RETURN" -> "ENTER"; else -> n
+            }
+            val code = KeyEvent.keyCodeFromString("KEYCODE_$n")
+            return if (code != KeyEvent.KEYCODE_UNKNOWN) "K:$code" else null
+        }
+        return if (u in FIXED) u else null
+    }
+
+    private fun exportInput(input: String): String =
+        if (input.startsWith("K:")) "K:" + KeyEvent.keyCodeToString(input.substring(2).toIntOrNull() ?: 0).removePrefix("KEYCODE_") else input
+
+    fun exportText(p: Profile): String {
+        val items = JSONArray()
+        for (b in p.items) {
+            val o = JSONObject().put("type", b.type).put("x", round3(b.fx)).put("y", round3(b.fy)).put("r", round3(b.radius)).put("in", exportInput(b.input))
+            when (b.type) {
+                "MULTI" -> o.put("rate", b.data.toIntOrNull() ?: 10)
+                "SWIPE" -> {
+                    val d = b.data.split(",")
+                    o.put("end", JSONArray().put(d.getOrNull(0)?.toDoubleOrNull() ?: b.fx.toDouble()).put(d.getOrNull(1)?.toDoubleOrNull() ?: b.fy.toDouble()))
+                    o.put("ms", d.getOrNull(2)?.toIntOrNull() ?: 300)
+                }
+                "ORDER" -> {
+                    val parts = b.data.split(";")
+                    o.put("interval", parts.firstOrNull()?.toIntOrNull() ?: 120)
+                    val pts = JSONArray()
+                    for (q in parts.drop(1)) {
+                        val c = q.split(",")
+                        val x = c.getOrNull(0)?.toDoubleOrNull(); val y = c.getOrNull(1)?.toDoubleOrNull()
+                        if (x != null && y != null) pts.put(JSONArray().put(x).put(y))
+                    }
+                    o.put("points", pts)
+                }
+                "MACRO" -> o.put("script", b.data)
+            }
+            items.put(o)
+        }
+        return JSONObject().put("name", p.name).put("items", items).toString(2)
+    }
+
+    private fun round3(f: Float) = Math.round(f * 1000) / 1000.0
+
+    /** يحلّل نصًا (ملف واحد أو مصفوفة ملفات). يعيد الملفات المقبولة وقائمة تحذيرات. */
+    fun parseText(text: String): Pair<List<Profile>, List<String>> {
+        val warn = ArrayList<String>()
+        val out = ArrayList<Profile>()
+        val t = text.trim()
+        val a = t.indexOfFirst { it == '{' || it == '[' }
+        val z = t.indexOfLast { it == '}' || it == ']' }
+        if (a < 0 || z <= a) return Pair(out, listOf("لا يوجد JSON صالح في النص"))
+        val objs = ArrayList<JSONObject>()
+        try {
+            val body = t.substring(a, z + 1)
+            if (body.startsWith("[")) {
+                val arr = JSONArray(body)
+                for (i in 0 until arr.length()) objs += arr.getJSONObject(i)
+            } else objs += JSONObject(body)
+        } catch (e: Exception) {
+            return Pair(out, listOf("خطأ في الصيغة: ${e.message}"))
+        }
+        for (o in objs) {
+            val p = Profile(o.optString("name", "مستورد").ifBlank { "مستورد" })
+            val arr = o.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                if (p.items.size >= 12) { warn += "تجاوز 12 عنصرًا في «${p.name}» — تجاهلت الباقي"; break }
+                val b = arr.optJSONObject(i) ?: continue
+                val type = b.optString("type").uppercase()
+                if (type !in TYPES) { warn += "نوع غير معروف: ${b.optString("type")}"; continue }
+                val fx = b.optDouble("x", b.optDouble("fx", Double.NaN))
+                val fy = b.optDouble("y", b.optDouble("fy", Double.NaN))
+                if (fx.isNaN() || fy.isNaN()) { warn += "عنصر $type بلا إحداثيات"; continue }
+                val defR = if (type == "STICK") 0.16 else if (type == "LOOK") 0.25 else 0.07
+                val r = b.optDouble("r", b.optDouble("radius", defR)).coerceIn(0.02, 0.5).toFloat()
+                var inp = b.optString("in", b.optString("input", ""))
+                if (type == "LOOK" && inp.isBlank()) inp = "M:LOOK"
+                val norm = normalizeInput(inp)
+                if (norm == null) { warn += "إدخال غير صالح «$inp» في عنصر $type"; continue }
+                val okIn = when (type) {
+                    "STICK" -> norm.startsWith("S:")
+                    "LOOK" -> norm == "M:LOOK" || norm == "S:RIGHT"
+                    else -> norm.startsWith("K:") || norm.startsWith("A:") || norm.startsWith("M:") && norm != "M:LOOK"
+                }
+                if (!okIn) { warn += "الإدخال «$inp» لا يناسب النوع $type"; continue }
+                val fxf = fx.coerceIn(0.0, 1.0).toFloat(); val fyf = fy.coerceIn(0.0, 1.0).toFloat()
+                var data = b.optString("data", "")
+                when (type) {
+                    "MULTI" -> data = b.optInt("rate", data.toIntOrNull() ?: 10).coerceIn(1, 40).toString()
+                    "SWIPE" -> {
+                        val e = b.optJSONArray("end")
+                        val ex = e?.optDouble(0, fx) ?: fx; val ey = e?.optDouble(1, fy) ?: fy
+                        data = "${ex.coerceIn(0.0, 1.0)},${ey.coerceIn(0.0, 1.0)},${b.optInt("ms", 300).coerceIn(30, 3000)}"
+                    }
+                    "ORDER" -> {
+                        val sb = StringBuilder(b.optInt("interval", 120).coerceIn(20, 3000).toString())
+                        val pts = b.optJSONArray("points")
+                        if (pts != null) for (k in 0 until pts.length()) {
+                            val q = pts.optJSONArray(k) ?: continue
+                            sb.append(";").append(q.optDouble(0, 0.5).coerceIn(0.0, 1.0)).append(",").append(q.optDouble(1, 0.5).coerceIn(0.0, 1.0))
+                        }
+                        data = sb.toString()
+                    }
+                    "MACRO" -> data = b.optString("script", data)
+                }
+                p.items += Binding(type, fxf, fyf, r, norm, data)
+            }
+            if (p.items.isEmpty()) warn += "الملف «${p.name}» بلا عناصر صالحة"
+            out += p
+        }
+        return Pair(out, warn)
+    }
+
     /** اسم مقروء للإدخال. */
     fun label(input: String): String = when {
         input.startsWith("K:") -> KeyEvent.keyCodeToString(input.substring(2).toIntOrNull() ?: 0).removePrefix("KEYCODE_")
