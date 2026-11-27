@@ -20,7 +20,15 @@ enum class Ic {
     BACK, MENU, RECORD, LAYERS, USER, EYE_OFF, MOUSE, ALERT, SPEAKER
 }
 
-class IconDrawable(private val ic: Ic, color: Int, private val sizePx: Int = -1, private val stroke: Float = 1.9f) : Drawable() {
+class IconDrawable(
+    private val ic: Ic, color: Int, private val sizePx: Int = -1, private val stroke: Float = 1.9f,
+    private val bmp: android.graphics.Bitmap? = null
+) : Drawable() {
+
+    private val bp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = android.graphics.PorterDuffColorFilter(color, android.graphics.PorterDuff.Mode.SRC_IN)
+    }
+    private val dst = RectF()
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -34,6 +42,14 @@ class IconDrawable(private val ic: Ic, color: Int, private val sizePx: Int = -1,
 
     override fun draw(c: Canvas) {
         val b = bounds
+        if (bmp != null) {
+            val side = min(b.width(), b.height()) * 0.92f
+            val cx = b.exactCenterX()
+            val cy = b.exactCenterY()
+            dst.set(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2)
+            c.drawBitmap(bmp, null, dst, bp)
+            return
+        }
         val s = min(b.width(), b.height()) / 24f
         if (s <= 0f) return
         c.save()
@@ -45,8 +61,8 @@ class IconDrawable(private val ic: Ic, color: Int, private val sizePx: Int = -1,
         c.restore()
     }
 
-    override fun setAlpha(alpha: Int) { p.alpha = alpha }
-    override fun setColorFilter(cf: ColorFilter?) { p.colorFilter = cf }
+    override fun setAlpha(alpha: Int) { p.alpha = alpha; bp.alpha = alpha }
+    override fun setColorFilter(cf: ColorFilter?) { p.colorFilter = cf; bp.colorFilter = cf }
 
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
@@ -54,8 +70,18 @@ class IconDrawable(private val ic: Ic, color: Int, private val sizePx: Int = -1,
 
 object Icons {
 
+    private val cache = HashMap<Ic, android.graphics.Bitmap?>()
+
+    /** أيقونة الصورة المصمّمة (res/drawable-nodpi/i_<اسم>.png)، أو null فنرسم النسخة المتجهية. */
+    private fun bitmap(ctx: Context, ic: Ic): android.graphics.Bitmap? = synchronized(cache) {
+        cache.getOrPut(ic) {
+            val id = ctx.resources.getIdentifier("i_" + ic.name.lowercase(), "drawable", ctx.packageName)
+            if (id == 0) null else android.graphics.BitmapFactory.decodeResource(ctx.resources, id)
+        }
+    }
+
     fun drawable(ctx: Context, ic: Ic, color: Int, sizeDp: Int = 24): IconDrawable =
-        IconDrawable(ic, color, (sizeDp * ctx.resources.displayMetrics.density).toInt())
+        IconDrawable(ic, color, (sizeDp * ctx.resources.displayMetrics.density).toInt(), 1.9f, bitmap(ctx, ic))
 
     private fun line(c: Canvas, p: Paint, x1: Float, y1: Float, x2: Float, y2: Float) = c.drawLine(x1, y1, x2, y2, p)
 

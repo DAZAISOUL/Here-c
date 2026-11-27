@@ -134,7 +134,9 @@ class MainActivity : Activity() {
         }
         header.addView(ImageView(this).apply {
             setImageResource(R.drawable.ic_logo)
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+            background = Ui.rounded(Color.WHITE, dp(18).toFloat())
+            setPadding(dp(5), dp(5), dp(5), dp(5))
+            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60))
         })
         header.addView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
