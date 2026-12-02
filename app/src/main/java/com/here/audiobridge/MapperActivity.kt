@@ -232,6 +232,7 @@ class MapperActivity : Activity() {
         body.addView(PandaUi.text(this, "مشاركة وإرسال", 12f, PandaUi.SUB, true).apply { setPadding(0, dp(4), 0, dp(6)) })
         val lp = { LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) } }
         body.addView(PandaUi.iconChip(this, Ic.CAMERA, "حفظ لقطة اللعبة بشبكة إحداثيات (للإرسال لـ Claude)") { dlg.dismiss(); saveGridShot() }, lp())
+        body.addView(PandaUi.iconChip(this, Ic.LAYERS, "قوالب جاهزة (FPS، سباق، MOBA…)") { dlg.dismiss(); templatesDialog() }, lp())
         body.addView(PandaUi.iconChip(this, Ic.CODE, "نسخ هذا الملف كنص") { dlg.dismiss(); copyProfile() }, lp())
         body.addView(PandaUi.iconChip(this, Ic.FOLDER, "استيراد ملف من نص") { dlg.dismiss(); importDialog() }, lp())
         dlg = PandaUi.dialog(this, "ملفات الربط", body, ok = null, cancel = "إغلاق")
@@ -268,21 +269,55 @@ class MapperActivity : Activity() {
             if (list.isEmpty()) {
                 PandaUi.dialog(this, "تعذّر الاستيراد", PandaUi.text(this, warn.joinToString("\n"), 13f), ok = "حسنًا").show()
             } else {
-                for (p in list) {
-                    var n = p.name
-                    var k = 2
-                    while (profiles.any { it.name == n }) n = "${p.name} ($k)".also { k++ }
-                    p.name = n
-                    profiles += p
-                    profile = p
-                }
-                save()
-                refresh()
+                addImported(list)
                 val msg = "تم استيراد ${list.sumOf { it.items.size }} عنصر" + if (warn.isNotEmpty()) " — مع ${warn.size} تحذير" else ""
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 if (warn.isNotEmpty()) PandaUi.dialog(this, "تحذيرات الاستيراد", PandaUi.text(this, warn.joinToString("\n"), 13f), ok = "حسنًا").show()
             }
         }.show()
+    }
+
+    private fun addImported(list: List<Mapper.Profile>) {
+        for (p in list) {
+            var n = p.name
+            var k = 2
+            while (profiles.any { it.name == n }) n = "${p.name} ($k)".also { k++ }
+            p.name = n
+            profiles += p
+            profile = p
+        }
+        save()
+        refresh()
+    }
+
+    private fun templatesDialog() {
+        val body = PandaUi.column(this)
+        lateinit var dlg: android.app.AlertDialog
+        for (t in Templates.all) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                background = PandaUi.rounded(PandaUi.BG, dp(14))
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                isClickable = true
+                setOnClickListener {
+                    dlg.dismiss()
+                    val (list, _) = Mapper.parseText(t.json())
+                    if (list.isNotEmpty()) {
+                        addImported(list)
+                        Toast.makeText(this@MapperActivity, "أُضيف «${list[0].name}». حرّك الدوائر لتطابق أزرار اللعبة", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            row.addView(PandaUi.iconBox(this, t.icon, PandaUi.C_ORANGE, 42, 22, 13))
+            val col = PandaUi.column(this).apply { setPadding(dp(12), 0, 0, 0) }
+            col.addView(PandaUi.text(this, t.title, 14.5f, PandaUi.INK, true))
+            col.addView(PandaUi.text(this, t.sub, 11.5f, PandaUi.SUB))
+            row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            body.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) })
+        }
+        dlg = PandaUi.dialog(this, "قوالب جاهزة", body, ok = null, cancel = "إغلاق")
+        dlg.show()
     }
 
     /** يحفظ لقطة الشاشة الخارجية في المعرض: نسخة عادية ونسخة بشبكة 10% مع أرقام لتحديد المواضع بدقة. */

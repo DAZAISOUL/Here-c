@@ -121,6 +121,7 @@ class GameActivity : Activity() {
                 }
             }
             render()
+            autoSwitchProfile()
             updateInfoBar()
             if (panel.visibility == View.VISIBLE && ++pollTick % 4 == 0) refreshSwitcher()
             handler.postDelayed(this, 1500)
@@ -762,6 +763,24 @@ class GameActivity : Activity() {
             b.setPadding(dp(2), dp(8), dp(2), dp(8))
             (b.layoutParams as? LinearLayout.LayoutParams)?.setMargins(dp(3), dp(3), dp(3), dp(3))
         }
+    }
+
+    private var autoPkg: String? = null
+
+    /** يبدّل ملف الربط تلقائيًا إلى الملف المعيّن للعبة المفتوحة على الشاشة الخارجية (من «ألعابي»). */
+    private fun autoSwitchProfile() {
+        if (!MapperSettings.bool(this, "auto_profile", true)) return
+        val pkg = TouchpadService.instance?.lastApp ?: ExternalLauncher.lastPkg ?: return
+        if (pkg == autoPkg) return
+        autoPkg = pkg
+        val want = getSharedPreferences("audiobridge", MODE_PRIVATE).getString("gp_$pkg", null) ?: return
+        if (want == Mapper.activeName(this) || Mapper.load(this).none { it.name == want }) return
+        Mapper.setActive(this, want)
+        Mapper.setEnabled(this, true)
+        mapper.reload()
+        updateMapperButton()
+        applyMapperExtras()
+        Toast.makeText(this, "ملف الربط: $want", Toast.LENGTH_SHORT).show()
     }
 
     private fun updateInfoBar() {

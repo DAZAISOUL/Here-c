@@ -164,6 +164,58 @@ object PandaUi {
         return dlg
     }
 
+    /** رأس برتقالي بزوايا سفلية مدوّرة (مثل الرئيسية) لبقية الشاشات. */
+    fun header(ctx: Context, title: String, sub: String? = null, ic: Ic? = null): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(ctx, 18), dp(ctx, 38), dp(ctx, 18), dp(ctx, 18))
+            val r = dp(ctx, 26).toFloat()
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFFFF8A2B.toInt(), 0xFFF25C05.toInt())
+            ).apply { cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r) }
+            if (ic != null) addView(
+                android.widget.FrameLayout(ctx).apply {
+                    background = rounded(0x33FFFFFF, dp(ctx, 14))
+                    addView(android.widget.ImageView(ctx).apply { setImageDrawable(Icons.drawable(ctx, ic, Color.WHITE, 24)) },
+                        android.widget.FrameLayout.LayoutParams(dp(ctx, 24), dp(ctx, 24), Gravity.CENTER))
+                },
+                LinearLayout.LayoutParams(dp(ctx, 46), dp(ctx, 46)).apply { marginEnd = dp(ctx, 14) }
+            )
+            val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+            col.addView(text(ctx, title, 22f, Color.WHITE, true))
+            if (sub != null) col.addView(text(ctx, sub, 12.5f, 0xFFFFEBD9.toInt()).apply { setPadding(0, dp(ctx, 2), 0, 0) })
+            addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
+    /** زر عريض: برتقالي ممتلئ، أو أبيض بحدّ. */
+    fun actionButton(ctx: Context, label: String, ic: Ic?, primary: Boolean, onClick: () -> Unit): LinearLayout =
+        LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14))
+            background = Ui.ripple(
+                if (primary) rounded(ORANGE, dp(ctx, 16)) else Ui.rounded(Color.WHITE, dp(ctx, 16).toFloat(), LINE, dp(ctx, 1)),
+                if (primary) Color.WHITE else ORANGE
+            )
+            isClickable = true
+            setOnClickListener { onClick() }
+            if (ic != null) addView(android.widget.ImageView(ctx).apply {
+                setImageDrawable(Icons.drawable(ctx, ic, if (primary) Color.WHITE else C_ORANGE, 20))
+            }, LinearLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20)).apply { marginEnd = dp(ctx, 10) })
+            addView(text(ctx, label, 15f, if (primary) Color.WHITE else INK, primary))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(ctx, 10) }
+        }
+
+    /** بطاقة بيضاء بحدّ خفيف. */
+    fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14))
+        background = Ui.rounded(Color.WHITE, dp(ctx, 20).toFloat(), LINE, dp(ctx, 1))
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(ctx, 10) }
+    }
+
     fun column(ctx: Context) = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
 
     fun divider(ctx: Context) = View(ctx).apply {
@@ -297,6 +349,12 @@ object MapperSettingsDialog {
         })
         add(PandaUi.switchRow(ctx, "عكس المحور X", MapperSettings.bool(ctx, "invert_x", false)) { MapperSettings.setBool(ctx, "invert_x", it) })
         add(PandaUi.switchRow(ctx, "عكس المحور Y", MapperSettings.bool(ctx, "invert_y", false)) { MapperSettings.setBool(ctx, "invert_y", it) })
+        add(PandaUi.divider(ctx))
+
+        add(PandaUi.text(ctx, "الملفات", 13f, PandaUi.SUB, true))
+        add(PandaUi.switchRow(ctx, "تبديل ملف الربط تلقائيًا حسب اللعبة المفتوحة", MapperSettings.bool(ctx, "auto_profile", true)) {
+            MapperSettings.setBool(ctx, "auto_profile", it)
+        })
         add(PandaUi.divider(ctx))
 
         add(PandaUi.text(ctx, "الجيروسكوب", 13f, PandaUi.SUB, true))
