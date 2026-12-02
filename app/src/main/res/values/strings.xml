@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">جسر الصوت</string>
     <string name="a11y_description">يسمح للوحة اللمس في التطبيق بتحريك مؤشر على الشاشة الخارجية وتنفيذ النقر والتمرير عليها. لا يقرأ أي محتوى من الشاشة.</string>
+    <string name="sc_game">شاشة العرض</string>
+    <string name="sc_bridge">تشغيل/إيقاف الجسر</string>
+    <string name="sc_mapper">ربط الأزرار</string>
 </resources>

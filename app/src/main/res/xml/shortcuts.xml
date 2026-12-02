@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="game"
+        android:enabled="true"
+        android:icon="@drawable/i_gamepad"
+        android:shortcutShortLabel="@string/sc_game">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.here.audiobridge.GameActivity"
+            android:targetPackage="com.here.audiobridge" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="bridge"
+        android:enabled="true"
+        android:icon="@drawable/i_volume"
+        android:shortcutShortLabel="@string/sc_bridge">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.here.audiobridge.MainActivity"
+            android:targetPackage="com.here.audiobridge">
+            <extra android:name="do" android:value="toggle_bridge" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="mapper"
+        android:enabled="true"
+        android:icon="@drawable/i_joystick"
+        android:shortcutShortLabel="@string/sc_mapper">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="com.here.audiobridge.MapperActivity"
+            android:targetPackage="com.here.audiobridge" />
+    </shortcut>
+</shortcuts>

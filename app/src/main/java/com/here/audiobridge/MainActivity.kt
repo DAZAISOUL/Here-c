@@ -129,7 +129,7 @@ class MainActivity : Activity() {
             setPadding(dp(18), dp(40), dp(14), dp(20))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#FF8A2B"), Color.parseColor("#F25C05"))
+                intArrayOf(Color.parseColor("#E5233A"), Color.parseColor("#A8101F"))
             ).apply { cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat()) }
         }
         header.addView(ImageView(this).apply {
@@ -150,7 +150,7 @@ class MainActivity : Activity() {
             statusView = TextView(context).apply {
                 text = "جاهز"
                 textSize = 12.5f
-                setTextColor(Color.parseColor("#FFEBD9"))
+                setTextColor(Color.parseColor("#FFE3E6"))
                 setPadding(0, dp(2), 0, 0)
             }
             addView(statusView)
@@ -305,6 +305,8 @@ class MainActivity : Activity() {
             setPadding(dp(6), dp(16), dp(6), 0)
         })
 
+        handler.post { handleShortcut(intent) }
+
         // يتكيّف مع كل الشاشات: عرض أقصى مريح على الشاشات الكبيرة، وكامل العرض على الهواتف
         val maxW = dp(680)
         val screenW = resources.displayMetrics.widthPixels
@@ -351,7 +353,7 @@ class MainActivity : Activity() {
                 }
             }
             addView(android.widget.FrameLayout(context).apply {
-                background = Ui.rounded(0xFFFFF1E6.toInt(), dp(16).toFloat(), PandaUi.ORANGE, dp(1))
+                background = Ui.rounded(0xFFFDECEE.toInt(), dp(16).toFloat(), PandaUi.ORANGE, dp(1))
                 addView(android.widget.ImageView(context).apply { setImageDrawable(Icons.drawable(context, Ic.PLUS, PandaUi.C_ORANGE, 26)) },
                     android.widget.FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
                 layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
@@ -493,6 +495,20 @@ class MainActivity : Activity() {
                 rikka.shizuku.Shizuku.requestPermission(REQ_SHIZUKU)
             }
         } catch (_: Throwable) {
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleShortcut(intent)
+    }
+
+    /** يدعم البلاطة السريعة واختصارات الأيقونة: do=toggle_bridge يشغّل الجسر إن كان متوقفًا. */
+    private fun handleShortcut(i: Intent?) {
+        if (i?.getStringExtra("do") == "toggle_bridge") {
+            i.removeExtra("do")
+            if (!AudioBridgeService.running) onToggle()
         }
     }
 

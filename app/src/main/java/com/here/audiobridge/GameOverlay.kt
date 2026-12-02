@@ -14,6 +14,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.Surface
 import android.view.View
 import android.view.WindowManager
@@ -21,20 +22,37 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** طبقة تعرض خريطة الأزرار فوق سطح اللمس (لا تلتقط اللمس). F9 (قابل للتغيير) يخفيها. */
+/**
+ * طبقة تعرض خريطة الأزرار فوق سطح اللمس. في الوضع العادي لا تلتقط اللمس (F9 يخفيها).
+ * في وضع التعديل تلتقطه: سحب لتحريك العنصر، مقبض لتغيير الحجم، ⊗ للحذف، ولمسة لإعادة الربط/الوضع.
+ */
 class KeymapOverlay(ctx: Context, private val mapper: InputMapper) : View(ctx) {
     private val painter = KeymapPainter(resources.displayMetrics.density)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 3f * resources.displayMetrics.density
-        color = 0xFFFF7A1A.toInt()
+        color = PandaUi.ORANGE
     }
+    private val dim = Paint().apply { color = 0x55000000 }
     private val area = RectF()
     private val fb = ArrayList<FloatArray>() // x, y, وقت البدء
 
     @Volatile
     var hidden = false
         set(v) { field = v; postInvalidate() }
+
+    // ---- وضع التعديل ----
+    var editing = false
+        set(v) { field = v; armed = null; dragging = null; resizing = null; postInvalidate() }
+    var armed: String? = null
+    var onPlace: ((String, Float, Float) -> Unit)? = null
+    var onTapItem: ((Mapper.Binding) -> Unit)? = null
+    var onEdited: (() -> Unit)? = null
+    private var dragging: Mapper.Binding? = null
+    private var resizing: Mapper.Binding? = null
+    private var moved = false
+    private var offX = 0f
+    private var offY = 0f
 
     init {
         isClickable = false
@@ -50,6 +68,11 @@ class KeymapOverlay(ctx: Context, private val mapper: InputMapper) : View(ctx) {
 
     override fun onDraw(c: Canvas) {
         area.set(0f, 0f, width.toFloat(), height.toFloat())
+        if (editing) {
+            c.drawRect(area, dim)
+            painter.draw(c, area, mapper.items(), 1f, editing = true)
+            return
+        }
         if (!hidden && Mapper.enabled(context) && MapperSettings.bool(context, "ov_show", true)) {
             painter.draw(c, area, mapper.bindings, MapperSettings.int(context, "ov_alpha", 55) / 100f)
         }
@@ -65,6 +88,62 @@ class KeymapOverlay(ctx: Context, private val mapper: InputMapper) : View(ctx) {
             }
             if (fb.isNotEmpty()) postInvalidateDelayed(16)
         }
+    }
+
+    private fun near(x: Float, y: Float, p: Pair<Float, Float>, r: Float) = Math.hypot((x - p.first).toDouble(), (y - p.second).toDouble()) <= r
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        if (!editing) return false
+        area.set(0f, 0f, width.toFloat(), height.toFloat())
+        val items = mapper.items()
+        val d = resources.displayMetrics.density
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                moved = false
+                dragging = null
+                resizing = null
+                if (armed != null) return true
+                for (b in items.reversed()) if (near(e.x, e.y, painter.badge(b, area), 18 * d)) {
+                    items.remove(b); onEdited?.invoke(); invalidate(); return true
+                }
+                for (b in items.reversed()) if (near(e.x, e.y, painter.handle(b, area), 18 * d)) { resizing = b; return true }
+                dragging = items.reversed().firstOrNull {
+                    Math.hypot((e.x - painter.cx(it, area)).toDouble(), (e.y - painter.cy(it, area)).toDouble()) <= painter.rad(it, area)
+                }
+                dragging?.let { offX = e.x - painter.cx(it, area); offY = e.y - painter.cy(it, area) }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                resizing?.let {
+                    val r = Math.hypot((e.x - painter.cx(it, area)).toDouble(), (e.y - painter.cy(it, area)).toDouble()).toFloat() / 1.02f
+                    it.radius = (r / area.height()).coerceIn(0.03f, 0.45f)
+                    invalidate()
+                    return true
+                }
+                dragging?.let {
+                    if (Math.hypot((e.x - offX - painter.cx(it, area)).toDouble(), (e.y - offY - painter.cy(it, area)).toDouble()) > 6 * d) moved = true
+                    if (moved) {
+                        it.fx = ((e.x - offX) / area.width()).coerceIn(0f, 1f)
+                        it.fy = ((e.y - offY) / area.height()).coerceIn(0f, 1f)
+                        invalidate()
+                    }
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                val rs = resizing
+                val dr = dragging
+                resizing = null
+                dragging = null
+                val a = armed
+                if (rs != null) onEdited?.invoke()
+                else if (dr != null) { if (moved) onEdited?.invoke() else onTapItem?.invoke(dr) }
+                else if (a != null) {
+                    armed = null
+                    onPlace?.invoke(a, (e.x / area.width()).coerceIn(0f, 1f), (e.y / area.height()).coerceIn(0f, 1f))
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> { resizing = null; dragging = null }
+        }
+        return true
     }
 }
 

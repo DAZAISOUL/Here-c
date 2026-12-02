@@ -206,7 +206,7 @@ class GameActivity : Activity() {
         }
 
         val row1 = row(
-            "آخر تطبيق ← الشاشة" to { sendLastApp() },
+            "آخر تطبيق" to { sendLastApp() },
             "رجوع" to { key(KeyEvent.KEYCODE_BACK) },
             "الرئيسية" to { goMainMenu() },
             "الأخيرة" to { key(KeyEvent.KEYCODE_APP_SWITCH) },
@@ -238,8 +238,8 @@ class GameActivity : Activity() {
         updateMapperButton()
 
         val row4 = row(
-            "تسجيل ●" to { toggleRecord() },
-            "تشغيل ▶" to { togglePlay() },
+            "تسجيل" to { toggleRecord() },
+            "تشغيل" to { togglePlay() },
             "تكرار: متوقف" to { toggleRepeat() },
             "تعديل الربط" to { startActivity(Intent(this, MapperActivity::class.java)) },
             "التقاط الماوس" to { toggleCapture() }
@@ -248,6 +248,13 @@ class GameActivity : Activity() {
         playButton = row4.getChildAt(1) as Button
         repeatButton = row4.getChildAt(2) as Button
         mouseButton = row4.getChildAt(4) as Button
+
+        val row5 = row(
+            "تكبير" to { zoomCycle() },
+            "نقطة التكبير" to { startZoomPick() },
+            "تحرير الأزرار" to { startEdit() }
+        )
+        zoomButton = row5.getChildAt(0) as Button
 
         switcherBox = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val switcher = HorizontalScrollView(this).apply {
@@ -260,6 +267,7 @@ class GameActivity : Activity() {
         styleRow(row2, Ui.TEAL)
         styleRow(row3, Ui.AMBER)
         styleRow(row4, Ui.VIOLET)
+        styleRow(row5, Ui.PINK)
 
         panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -270,6 +278,7 @@ class GameActivity : Activity() {
             addView(row2)
             addView(row3)
             addView(row4)
+            addView(row5)
             addView(switcher)
         }
         root.addView(
@@ -293,6 +302,37 @@ class GameActivity : Activity() {
             }
         }
         root.addView(toggle, FrameLayout.LayoutParams(dp(56), dp(40), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+
+        // طبقة اختيار نقطة التكبير (تلتقط اللمس مؤقتًا)
+        zoomPicker = View(this).apply {
+            visibility = View.GONE
+            setBackgroundColor(0x22FFFFFF)
+            setOnTouchListener { _, e ->
+                if (e.action == MotionEvent.ACTION_UP) finishZoomPick(e.x, e.y)
+                true
+            }
+        }
+        root.addView(zoomPicker, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // شريط وضع التعديل داخل اللعبة
+        editBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.rounded(0xE6111111.toInt(), dp(28).toFloat())
+            setPadding(dp(8), dp(6), dp(8), dp(6))
+            visibility = View.GONE
+            addView(editChip("زر", Ic.KEYBOARD) { armEdit("BTN") })
+            addView(editChip("عصا", Ic.JOYSTICK) { armEdit("STICK") })
+            addView(editChip("تصويب", Ic.CROSSHAIR) { armEdit("LOOK") })
+            addView(editChip("حفظ", Ic.CHECK, true) { finishEdit(true) })
+            addView(editChip("إلغاء", Ic.CLOSE) { finishEdit(false) })
+        }
+        root.addView(editBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(14) })
+
+        overlay.onPlace = { type, fx, fy -> placeEdit(type, fx, fy) }
+        overlay.onTapItem = { b ->
+            if (b.type in Mapper.PRESS_TYPES) InputCapture.ask(this, "اضغط الزر الجديد لهذا العنصر.") { b.input = it; overlay.invalidate() }
+        }
 
         setContentView(root)
         goImmersive()
@@ -720,12 +760,12 @@ class GameActivity : Activity() {
             overlay.hidden = !overlay.hidden
             return true
         }
-        if (mapper.handleKey(e)) return true
+        if (!editing && mapper.handleKey(e)) return true
         return super.dispatchKeyEvent(e)
     }
 
     override fun dispatchGenericMotionEvent(e: MotionEvent): Boolean {
-        if (mapper.handleMotion(e)) return true
+        if (!editing && mapper.handleMotion(e)) return true
         return super.dispatchGenericMotionEvent(e)
     }
 
@@ -743,10 +783,13 @@ class GameActivity : Activity() {
         label.startsWith("الربط") -> Ic.JOYSTICK
         label.startsWith("إعدادات الربط") -> Ic.GEAR
         label.startsWith("إخفاء") -> Ic.EYE_OFF
-        label.startsWith("تسجيل") -> Ic.RECORD
+        label.startsWith("تسجيل") || label.startsWith("إيقاف التسجيل") -> Ic.RECORD
         label.startsWith("تشغيل") -> Ic.PLAY
         label.startsWith("تكرار") -> Ic.REPEAT
         label.startsWith("تعديل الربط") -> Ic.PENCIL
+        label.startsWith("تكبير") -> Ic.SCREEN
+        label.startsWith("نقطة التكبير") -> Ic.TARGET
+        label.startsWith("تحرير الأزرار") -> Ic.JOYSTICK
         label.startsWith("التقاط") || label.startsWith("تحرير") -> Ic.MOUSE
         else -> null
     }
@@ -766,6 +809,129 @@ class GameActivity : Activity() {
     }
 
     private var autoPkg: String? = null
+
+    // ---------- التكبير ----------
+    private lateinit var zoomPicker: View
+    private lateinit var zoomButton: Button
+    private var zoom = 1f
+    private var zoomCx = 0.5f
+    private var zoomCy = 0.5f
+
+    private fun applyZoom() {
+        val w = container.width.toFloat()
+        val h = container.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        for (v in listOf<View>(container, overlay)) {
+            v.pivotX = 0f
+            v.pivotY = 0f
+            v.scaleX = zoom
+            v.scaleY = zoom
+            v.translationX = (w / 2 - zoomCx * w * zoom).coerceIn(w - w * zoom, 0f)
+            v.translationY = (h / 2 - zoomCy * h * zoom).coerceIn(h - h * zoom, 0f)
+        }
+        zoomButton.text = if (zoom <= 1f) "تكبير" else "تكبير ${zoom.toInt()}×"
+    }
+
+    private fun zoomCycle() {
+        if (zoom <= 1f) { startZoomPick(); return }
+        zoom = if (zoom < 2.5f) 3f else 1f
+        applyZoom()
+    }
+
+    private fun startZoomPick() {
+        panel.visibility = View.GONE
+        zoomPicker.visibility = View.VISIBLE
+        Toast.makeText(this, "اضغط على النقطة التي تريد التكبير عليها", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun finishZoomPick(x: Float, y: Float) {
+        zoomPicker.visibility = View.GONE
+        val w = container.width.toFloat()
+        val h = container.height.toFloat()
+        // نحوّل نقطة الشاشة إلى إحداثيات المحتوى بحسب التكبير الحالي
+        zoomCx = ((x - container.translationX) / (w * zoom)).coerceIn(0f, 1f)
+        zoomCy = ((y - container.translationY) / (h * zoom)).coerceIn(0f, 1f)
+        if (zoom <= 1f) zoom = 2f
+        applyZoom()
+    }
+
+    // ---------- وضع التعديل داخل اللعبة ----------
+    private lateinit var editBar: LinearLayout
+    private var editing = false
+
+    private fun editChip(label: String, ic: Ic, strong: Boolean = false, onClick: () -> Unit) = LinearLayout(this).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        background = Ui.rounded(if (strong) PandaUi.ORANGE else 0xFF2A2A2A.toInt(), dp(20).toFloat())
+        setPadding(dp(12), dp(8), dp(14), dp(8))
+        isClickable = true
+        setOnClickListener { onClick() }
+        addView(android.widget.ImageView(context).apply { setImageDrawable(Icons.drawable(context, ic, Color.WHITE, 18)) },
+            LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(6) })
+        addView(TextView(context).apply { text = label; textSize = 13f; setTextColor(Color.WHITE) })
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+    }
+
+    private fun startEdit() {
+        if (editing) return
+        editing = true
+        mapper.releaseAll()
+        panel.visibility = View.GONE
+        editBar.visibility = View.VISIBLE
+        overlay.editing = true
+        Toast.makeText(this, "اسحب الدوائر لتحريكها، المقبض لتغيير الحجم، ⊗ للحذف، ولمسة لإعادة الربط", Toast.LENGTH_LONG).show()
+    }
+
+    private fun armEdit(type: String) {
+        if (type != "LOOK" && mapper.items().size >= 12) {
+            Toast.makeText(this, "الحد الأقصى 12 عنصرًا", Toast.LENGTH_SHORT).show()
+            return
+        }
+        overlay.armed = type
+        Toast.makeText(this, "اضغط على المكان المطلوب", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun pickSource(opts: List<Pair<String, String>>, onPick: (String) -> Unit) {
+        val body = PandaUi.column(this)
+        lateinit var dlg: android.app.AlertDialog
+        for ((label, id) in opts) body.addView(PandaUi.chip(this, label) { dlg.dismiss(); onPick(id) },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(6) })
+        dlg = PandaUi.dialog(this, "مصدر الإدخال", body, ok = null, cancel = "إلغاء")
+        dlg.show()
+    }
+
+    private fun placeEdit(type: String, fx: Float, fy: Float) {
+        when (type) {
+            "BTN" -> InputCapture.ask(this, "اضغط الزر المراد ربطه على اليد أو الكيبورد، أو اختر زر الماوس.") {
+                mapper.items() += Mapper.Binding("BTN", fx, fy, 0.07f, it); overlay.invalidate()
+            }
+            "STICK" -> pickSource(listOf("عصا اليد اليسرى" to "S:LEFT", "عصا اليد اليمنى" to "S:RIGHT", "W A S D" to "S:WASD", "أسهم الاتجاهات" to "S:ARROWS")) {
+                mapper.items() += Mapper.Binding("STICK", fx, fy, 0.16f, it); overlay.invalidate()
+            }
+            "LOOK" -> pickSource(listOf("حركة الماوس" to "M:LOOK", "العصا اليمنى لليد" to "S:RIGHT")) {
+                mapper.items().removeAll { b -> b.type == "LOOK" }
+                mapper.items() += Mapper.Binding("LOOK", fx, fy, 0.25f, it); overlay.invalidate()
+            }
+        }
+    }
+
+    private fun finishEdit(save: Boolean) {
+        if (!editing) return
+        editing = false
+        overlay.editing = false
+        editBar.visibility = View.GONE
+        if (save) {
+            val all = Mapper.load(this)
+            val name = mapper.profileName()
+            val copy = mapper.items().map { Mapper.Binding(it.type, it.fx, it.fy, it.radius, it.input, it.data) }
+            val target = all.firstOrNull { it.name == name }
+            if (target != null) { target.items.clear(); target.items.addAll(copy) } else all += Mapper.Profile(name, copy.toMutableList())
+            Mapper.save(this, all)
+            Toast.makeText(this, "حُفظ «$name»", Toast.LENGTH_SHORT).show()
+        }
+        mapper.reload() // يعيد التحميل من المحفوظ (يتجاهل التغييرات عند الإلغاء)
+        overlay.invalidate()
+    }
 
     /** يبدّل ملف الربط تلقائيًا إلى الملف المعيّن للعبة المفتوحة على الشاشة الخارجية (من «ألعابي»). */
     private fun autoSwitchProfile() {
@@ -848,12 +1014,12 @@ class GameActivity : Activity() {
         if (mp.recording) {
             mp.stopRecording(hub)
             prefs.edit().putString("macro", mp.macro.encode()).apply()
-            recordButton.text = "تسجيل ●"
+            recordButton.text = "تسجيل"
             Toast.makeText(this, "حُفظ التسجيل (${mp.macro.events.size} حدث)", Toast.LENGTH_SHORT).show()
         } else {
             if (mp.playing) mp.stop()
             mp.startRecording(hub)
-            recordButton.text = "إيقاف التسجيل ■"
+            recordButton.text = "إيقاف التسجيل"
             Toast.makeText(this, "يسجّل لمساتك الآن…", Toast.LENGTH_SHORT).show()
         }
     }
@@ -862,15 +1028,15 @@ class GameActivity : Activity() {
         val mp = macro()
         if (mp.playing) {
             mp.stop()
-            playButton.text = "تشغيل ▶"
+            playButton.text = "تشغيل"
             return
         }
         if (mp.macro.events.isEmpty()) {
             Toast.makeText(this, "لا يوجد تسجيل. اضغط «تسجيل» ثم نفّذ الحركات.", Toast.LENGTH_SHORT).show()
             return
         }
-        playButton.text = "إيقاف ■"
-        mp.play { runOnUiThread { playButton.text = "تشغيل ▶" } }
+        playButton.text = "إيقاف"
+        mp.play { runOnUiThread { playButton.text = "تشغيل" } }
     }
 
     private fun toggleRepeat() {

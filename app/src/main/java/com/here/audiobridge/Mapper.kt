@@ -436,6 +436,11 @@ class InputMapper(
 
     val bindings: List<Mapper.Binding> get() = profile.items
 
+    /** القائمة الحيّة القابلة للتعديل (لوضع التعديل داخل اللعبة). */
+    fun items(): MutableList<Mapper.Binding> = profile.items
+
+    fun profileName(): String = profile.name
+
     private fun idOf(b: Mapper.Binding) = TouchHub.VIRTUAL_BASE + profile.items.indexOf(b).coerceIn(0, 11)
 
     private fun px(b: Mapper.Binding) = b.fx * (sizeProvider().x - 1)

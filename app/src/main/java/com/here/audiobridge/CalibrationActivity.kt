@@ -183,7 +183,7 @@ class CalibrationActivity : Activity() {
         private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
 
         private fun stick(c: Canvas, cx: Float, cy: Float, r: Float, x: Float, y: Float, active: Boolean) {
-            p.color = if (active) 0x33FF7A1A else 0xFFF3F4F6.toInt()
+            p.color = if (active) 0x33E11D2E else 0xFFF3F4F6.toInt()
             c.drawCircle(cx, cy, r, p)
             line.color = if (active) PandaUi.ORANGE else 0xFF9CA3AF.toInt()
             c.drawCircle(cx, cy, r, line)

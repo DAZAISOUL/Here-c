@@ -23,8 +23,8 @@ import kotlin.math.min
 
 /** عناصر واجهة بأسلوب Panda: بطاقات بيضاء وزر برتقالي وحوارات مدوّرة. */
 object PandaUi {
-    val ORANGE = 0xFFFF7A1A.toInt()
-    val ORANGE_DARK = 0xFFE8590C.toInt()
+    val ORANGE = 0xFFE11D2E.toInt()
+    val ORANGE_DARK = 0xFFA3101F.toInt()
     val INK = 0xFF1F2937.toInt()
     val SUB = 0xFF6B7280.toInt()
     val PAPER = 0xFFFFFFFF.toInt()
@@ -33,7 +33,7 @@ object PandaUi {
     val GREEN = 0xFF22C55E.toInt()
 
     // ألوان تمييز عميقة تناسب الخلفية الفاتحة
-    val C_ORANGE = 0xFFF2680C.toInt()
+    val C_ORANGE = 0xFFD0152B.toInt()
     val C_BLUE = 0xFF2563EB.toInt()
     val C_VIOLET = 0xFF7C3AED.toInt()
     val C_TEAL = 0xFF0D9488.toInt()
@@ -173,7 +173,7 @@ object PandaUi {
             val r = dp(ctx, 26).toFloat()
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFFFF8A2B.toInt(), 0xFFF25C05.toInt())
+                intArrayOf(0xFFE5233A.toInt(), 0xFFA8101F.toInt())
             ).apply { cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r) }
             if (ic != null) addView(
                 android.widget.FrameLayout(ctx).apply {
@@ -185,7 +185,7 @@ object PandaUi {
             )
             val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
             col.addView(text(ctx, title, 22f, Color.WHITE, true))
-            if (sub != null) col.addView(text(ctx, sub, 12.5f, 0xFFFFEBD9.toInt()).apply { setPadding(0, dp(ctx, 2), 0, 0) })
+            if (sub != null) col.addView(text(ctx, sub, 12.5f, 0xFFFFE3E6.toInt()).apply { setPadding(0, dp(ctx, 2), 0, 0) })
             addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
 
@@ -240,7 +240,7 @@ object PandaUi {
             )
             trackTintList = ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(0x66FF7A1A, 0xFFD1D5DB.toInt())
+                intArrayOf(0x66E11D2E, 0xFFD1D5DB.toInt())
             )
             setOnCheckedChangeListener { _, v -> onChange(v) }
         }
