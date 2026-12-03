@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private lateinit var shzRow: StatusRow
     private lateinit var extRow: StatusRow
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+    private lateinit var updateCard: UpdateCard
 
     private val prefs by lazy { getSharedPreferences("audiobridge", Context.MODE_PRIVATE) }
 
@@ -166,6 +167,10 @@ class MainActivity : Activity() {
             }
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        // ---- التحديث التلقائي ----
+        updateCard = UpdateCard(this)
+        root.addView(updateCard.view)
 
         // ---- الحالة: أجهزة / Shizuku / الشاشة ----
         val st = card()
@@ -519,9 +524,11 @@ class MainActivity : Activity() {
         refreshDisplayInfo()
         refreshStatusRows()
         renderGames()
+        updateCard.onResume()
     }
 
     override fun onPause() {
+        updateCard.onPause()
         AudioBridgeService.onStatusChanged = null
         super.onPause()
     }

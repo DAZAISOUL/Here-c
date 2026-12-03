@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// رقم البناء: يأتي من CI (github.run_number) ويتزايد مع كل بناء، ويُستعمل لمقارنة الإصدارات في التحديث التلقائي.
+val buildNumber = (project.findProperty("buildNumber") as String?)?.toIntOrNull() ?: 1
+
 android {
     namespace = "com.here.audiobridge"
     compileSdk = 34
@@ -11,13 +14,28 @@ android {
         applicationId = "com.here.audiobridge"
         minSdk = 29 // AudioPlaybackCapture يتطلب Android 10 أو أحدث
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = buildNumber
+        versionName = "1.2.$buildNumber"
+        buildConfigField("int", "BUILD_NUMBER", "$buildNumber")
+    }
+
+    // مفتاح توقيع ثابت: بدونه يتغيّر التوقيع في كل بناء ولا يقبل أندرويد التثبيت فوق النسخة السابقة.
+    signingConfigs {
+        create("here") {
+            storeFile = file("here-update.jks")
+            storePassword = "hereaudio2026"
+            keyAlias = "here"
+            keyPassword = "hereaudio2026"
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("here")
+        }
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("here")
         }
     }
 
@@ -32,6 +50,7 @@ android {
 
     buildFeatures {
         aidl = true
+        buildConfig = true
     }
 }
 

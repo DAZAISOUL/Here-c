@@ -42,8 +42,12 @@ import kotlin.math.min
  */
 class GameActivity : Activity() {
 
-    private companion object {
-        const val REQ_SHIZUKU = 77
+    companion object {
+        private const val REQ_SHIZUKU = 77
+
+        /** صحيح أثناء ظهور واجهة اللعب (يمنع التحديث التلقائي من مقاطعة اللعبة). */
+        @Volatile
+        var active = false
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -371,6 +375,7 @@ class GameActivity : Activity() {
         updateMapperButton()
         applyMapperExtras()
         resumed = true
+        active = true
         RemoteClient.onChanged = {
             mirrorOn = false
             mirrorBusy = false
@@ -398,6 +403,7 @@ class GameActivity : Activity() {
         gameView?.hub?.cancelAll()
         macroPlayer?.stop()
         resumed = false
+        active = false
         handler.removeCallbacks(poll)
         RemoteClient.onChanged = null
         stopMirror()

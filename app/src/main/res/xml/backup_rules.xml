@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- توكن التحديث لا يُنسخ احتياطيًا -->
+    <exclude domain="sharedpref" path="updater.xml" />
+</full-backup-content>
