@@ -64,6 +64,37 @@ object Updater {
     fun failedBuild(ctx: Context) = prefs(ctx).getInt("failed_build", 0)
     fun markFailed(ctx: Context, build: Int) = prefs(ctx).edit().putInt("failed_build", build).apply()
 
+    /** تتبّع التثبيت: لنعرف في التشغيل التالي هل نجح، ولنتحول إلى مثبّت النظام إن فشل الصامت. */
+    private fun markInstalling(ctx: Context, build: Int, silent: Boolean) = prefs(ctx).edit()
+        .putInt("installing_build", build).putBoolean("installing_silent", silent)
+        .putLong("installing_at", System.currentTimeMillis()).apply()
+
+    fun silentFailed(ctx: Context) = prefs(ctx).getBoolean("silent_failed", false)
+
+    /** يُستدعى عند فتح التطبيق. يعيد رسالة نتيجة آخر تثبيت إن وُجدت. */
+    fun settleInstall(ctx: Context): String? {
+        val p = prefs(ctx)
+        val b = p.getInt("installing_build", 0)
+        if (b == 0) return null
+        val silent = p.getBoolean("installing_silent", false)
+        val age = System.currentTimeMillis() - p.getLong("installing_at", 0L)
+        if (current >= b) {
+            p.edit().remove("installing_build").putBoolean("silent_failed", false).apply()
+            return "تم التحديث إلى build $current ✓" + if (silent) " (تثبيت صامت)" else ""
+        }
+        if (age < 90_000L) return null // ما زال التثبيت جاريًا
+        p.edit().remove("installing_build").apply()
+        if (silent) {
+            p.edit().putBoolean("silent_failed", true).apply()
+            return "لم يكتمل التثبيت الصامت لـ build $b. سأستعمل مثبّت النظام في المرة القادمة"
+        }
+        return "لم يكتمل تثبيت build $b"
+    }
+
+    /** سبب فشل التثبيت الصامت (للعرض). */
+    @Volatile
+    var silentNote: String = ""
+
     private fun updateDir(ctx: Context) = File(ctx.getExternalFilesDir(null) ?: ctx.cacheDir, "update").apply { mkdirs() }
 
     fun apkFile(ctx: Context) = File(updateDir(ctx), "HereAudioBridge.apk")
@@ -217,15 +248,24 @@ object Updater {
     // ---------- التثبيت ----------
 
     /** يثبّت الملف. صامتًا عبر Shizuku إن أمكن، وإلا عبر PackageInstaller. من خيط خلفي. */
-    fun install(ctx: Context, apk: File, say: (String) -> Unit): Install {
-        if (shizukuReady()) {
+    fun install(ctx: Context, apk: File, build: Int, say: (String) -> Unit): Install {
+        silentNote = ""
+        if (shizukuReady() && !silentFailed(ctx)) {
             say("تثبيت صامت عبر Shizuku…")
+            markInstalling(ctx, build, true)
             when (val r = installViaShizuku(ctx, apk)) {
                 null -> return Install.Started
-                else -> say("تعذّر التثبيت الصامت ($r)، سأستعمل مثبّت النظام")
+                else -> {
+                    silentNote = "التثبيت الصامت فشل ($r) فاستعملت مثبّت النظام. "
+                    prefs(ctx).edit().putBoolean("silent_failed", true).remove("installing_build").apply()
+                    say(silentNote)
+                }
             }
         }
-        return installViaSession(ctx, apk)
+        markInstalling(ctx, build, false)
+        val r = installViaSession(ctx, apk)
+        if (r !is Install.Started) prefs(ctx).edit().remove("installing_build").apply()
+        return r
     }
 
     private fun shizukuReady(): Boolean = try {
@@ -254,7 +294,8 @@ object Updater {
             // العملية تستمر بعد أن يقتل التثبيتُ عمليةَ التطبيق، وتعيد فتح التطبيق بالنسخة الجديدة.
             r.shell(
                 "nohup sh -c \"pm install -r $path > $LOG 2>&1; " +
-                    "am start -n ${ctx.packageName}/.MainActivity >> $LOG 2>&1\" < /dev/null > /dev/null 2>&1 &"
+                    "grep -q Success $LOG && am start -n ${ctx.packageName}/.MainActivity >> $LOG 2>&1\" " +
+                    "< /dev/null > /dev/null 2>&1 &"
             )
             for (i in 0 until 50) {
                 Thread.sleep(400)

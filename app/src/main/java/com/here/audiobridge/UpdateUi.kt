@@ -111,7 +111,11 @@ class UpdateCard(private val act: Activity) {
     // ---------- دورة حياة الشاشة ----------
 
     fun onResume() {
-        Thread { Updater.cleanup(act) }.start()
+        Thread {
+            val note = Updater.settleInstall(act)
+            Updater.cleanup(act)
+            if (note != null) post { status(note) }
+        }.start()
         Updater.onInstallStatus = { s -> act.runOnUiThread { status(s); stopBar() } }
         if (awaitingPermission && act.packageManager.canRequestPackageInstalls()) {
             awaitingPermission = false
@@ -265,19 +269,19 @@ class UpdateCard(private val act: Activity) {
             return
         }
         lastInstallFile = f
-        val r = Updater.install(act, f) { s -> post { status(s) } }
+        val r = Updater.install(act, f, info.build) { s -> post { status(s) } }
         post {
             when (r) {
                 is Updater.Install.Started -> {
                     busy = false
-                    status("جارٍ التثبيت… إن ظهرت نافذة من النظام فاضغط «تثبيت/تحديث»")
+                    status(Updater.silentNote + "جارٍ التثبيت… إن ظهرت نافذة من النظام فاضغط «تثبيت/تحديث»")
                     refreshLabels()
                 }
                 is Updater.Install.NeedPermission -> {
                     busy = false
                     stopBar()
                     awaitingPermission = true
-                    status("اسمح لـ «جسر الصوت» بتثبيت التطبيقات في الصفحة التي ستفتح، ثم ارجع وسأكمل")
+                    status(Updater.silentNote + "اسمح لـ «جسر الصوت» بتثبيت التطبيقات في الصفحة التي ستفتح، ثم ارجع وسأكمل")
                     refreshLabels()
                     try {
                         act.startActivity(
