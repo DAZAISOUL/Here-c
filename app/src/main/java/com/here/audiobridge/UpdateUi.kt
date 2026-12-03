@@ -37,6 +37,7 @@ class UpdateCard(private val act: Activity) {
     private val mainBtn: TextView
     private val details: LinearLayout
 
+    var onAttention: ((Boolean) -> Unit)? = null
     private var pending: Updater.Info? = null
     private var busy = false
     private var awaitingPermission = false
@@ -161,6 +162,7 @@ class UpdateCard(private val act: Activity) {
             else -> "تحقق من التحديث"
         }
         mainBtn.alpha = if (busy) 0.5f else 1f
+        onAttention?.invoke(busy || p != null)
         if (!busy && statusView.text.isNullOrEmpty()) {
             val last = Updater.lastCheck(act)
             status(

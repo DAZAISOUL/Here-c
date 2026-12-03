@@ -168,9 +168,19 @@ class MainActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        // ---- التحديث التلقائي ----
         updateCard = UpdateCard(this)
-        root.addView(updateCard.view)
+        val home = PandaUi.column(this)
+        val display = PandaUi.column(this)
+        val tools = PandaUi.column(this)
+        val more = PandaUi.column(this)
+        val gcols = if (minOf(dp(680), resources.displayMetrics.widthPixels) >= dp(560)) 3 else 2
+        pages = listOf(home, display, tools, more)
+        root.addView(buildTabBar())
+        for (pg in pages) root.addView(pg)
+        updateCard.onAttention = { a -> attention = a; refreshTabLabels() }
+
+        // ---- التحديث التلقائي ----
+        more.addView(updateCard.view)
 
         // ---- الحالة: أجهزة / Shizuku / الشاشة ----
         val st = card()
@@ -182,19 +192,19 @@ class MainActivity : Activity() {
         st.addView(devRow.view); st.addView(PandaUi.divider(this))
         st.addView(shzRow.view); st.addView(PandaUi.divider(this))
         st.addView(extRow.view)
-        root.addView(st)
+        home.addView(st)
 
         // ---- ألعابي ----
-        root.addView(sectionTitle("ألعابي", Ic.TARGET))
+        home.addView(sectionTitle("ألعابي", Ic.TARGET))
         val gc = card()
         gamesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         gc.addView(gamesBox)
-        gc.addView(PandaUi.text(this, "اضغط اللعبة لتشغيلها على الشاشة الكبيرة مع لمس الشاشة. اضغط مطولًا لاختيار ملف الربط أو الإزالة.", 11f, PandaUi.SUB).apply { setPadding(0, dp(8), 0, 0) })
-        root.addView(gc)
+        gc.addView(PandaUi.text(this, "اضغط للتشغيل على الشاشة الكبيرة  •  اضغط مطولًا للخيارات", 10.5f, PandaUi.SUB).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
+        home.addView(gc)
         renderGames()
 
         // ---- الصوت ----
-        root.addView(sectionTitle("الصوت", Ic.VOLUME))
+        home.addView(sectionTitle("الصوت", Ic.VOLUME))
         val audio = card()
         toggle = Button(this).apply {
             textSize = 17f
@@ -223,10 +233,10 @@ class MainActivity : Activity() {
         audio.addView(gainBar)
         audio.addView(PandaUi.chip(this, "تضخيم خاص بكل تطبيق") { showAppGains(gainBar) },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) })
-        root.addView(audio)
+        home.addView(audio)
 
         // ---- العرض ----
-        root.addView(sectionTitle("العرض على الشاشة الكبيرة", Ic.SCREEN))
+        display.addView(sectionTitle("العرض على الشاشة الكبيرة", Ic.SCREEN))
         val follow = pTile(Ic.SYNC, "المتابعة التلقائية", followSub(), PandaUi.C_AMBER) {}
         follow.view.setOnClickListener {
             if (TouchpadService.instance == null) {
@@ -237,7 +247,7 @@ class MainActivity : Activity() {
                 follow.subtitle.text = followSub()
             }
         }
-        root.addView(
+        display.addView(
             Ui.grid(
                 this, listOf(
                     pTile(Ic.GAMEPAD, "شاشة العرض", "لمس مباشر بملء الشاشة", PandaUi.C_TEAL) {
@@ -259,13 +269,13 @@ class MainActivity : Activity() {
                     pTile(Ic.JOYSTICK, "ربط الأزرار", "يد وكيبورد وماوس", PandaUi.C_AMBER) {
                         startActivity(Intent(this, MapperActivity::class.java))
                     }.view
-                )
+                ), gcols
             )
         )
 
         // ---- أدوات ----
-        root.addView(sectionTitle("أدوات سريعة", Ic.SLIDERS))
-        root.addView(
+        tools.addView(sectionTitle("أدوات سريعة", Ic.SLIDERS))
+        tools.addView(
             Ui.grid(
                 this, listOf(
                     pTile(Ic.POINTER, "لوحة اللمس", "تحكم بالماوس", PandaUi.C_BLUE) {
@@ -289,18 +299,18 @@ class MainActivity : Activity() {
                     pTile(Ic.GLOBE, "المتصفح", "على الشاشة الكبيرة", PandaUi.C_BLUE) {
                         launchOnExternal(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER))
                     }.view
-                )
+                ), gcols
             )
         )
 
         // ---- ملاحظات ----
-        root.addView(sectionTitle("ملاحظات", Ic.PULSE))
+        more.addView(sectionTitle("ملاحظات", Ic.PULSE))
         val nt = card()
         displayView = PandaUi.text(this, "", 13f, PandaUi.SUB)
         nt.addView(displayView)
-        root.addView(nt)
+        more.addView(nt)
 
-        root.addView(TextView(this).apply {
+        more.addView(TextView(this).apply {
             text = "• وصّل الشاشة أولًا ثم شغّل الجسر.\n" +
                 "• ارفع مستوى صوت الوسائط من أزرار الجهاز.\n" +
                 "• بعض التطبيقات المحمية لا تسمح بالتقاط صوتها.\n" +
@@ -346,10 +356,14 @@ class MainActivity : Activity() {
         val list = games().filter { packageManager.getLaunchIntentForPackage(it) != null }
         val cells = ArrayList<View>()
         for (pkg in list) cells += gameCell(pkg)
-        cells += LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            isClickable = true
+        cells += gameTile(
+            iconView = android.widget.FrameLayout(this).apply {
+                background = Ui.rounded(0xFFFDECEE.toInt(), dp(16).toFloat(), PandaUi.ORANGE, dp(1))
+                addView(ImageView(context).apply { setImageDrawable(Icons.drawable(context, Ic.PLUS, PandaUi.C_ORANGE, 26)) },
+                    android.widget.FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
+            },
+            name = "إضافة", sub = "", nameColor = PandaUi.SUB
+        ).apply {
             setOnClickListener {
                 AppPicker.pick(this@MainActivity, "أضف لعبة") { pkg ->
                     val l = games()
@@ -357,40 +371,93 @@ class MainActivity : Activity() {
                     renderGames()
                 }
             }
-            addView(android.widget.FrameLayout(context).apply {
-                background = Ui.rounded(0xFFFDECEE.toInt(), dp(16).toFloat(), PandaUi.ORANGE, dp(1))
-                addView(android.widget.ImageView(context).apply { setImageDrawable(Icons.drawable(context, Ic.PLUS, PandaUi.C_ORANGE, 26)) },
-                    android.widget.FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
-                layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
-            })
-            addView(PandaUi.text(context, "إضافة", 11f, PandaUi.SUB).apply { setPadding(0, dp(4), 0, 0) })
         }
-        for (chunk in cells.chunked(4)) {
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(4), 0, dp(4)) }
+        val avail = minOf(dp(680), resources.displayMetrics.widthPixels) - dp(28) - dp(32)
+        val cols = (avail / dp(76)).coerceIn(3, 6)
+        for (chunk in cells.chunked(cols)) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(6)) }
             for (c in chunk) row.addView(c, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            for (k in chunk.size until 4) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+            for (k in chunk.size until cols) row.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
             gamesBox.addView(row)
         }
     }
 
-    private fun gameCell(pkg: String): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
-        gravity = Gravity.CENTER_HORIZONTAL
-        isClickable = true
+    /** خلية موحّدة: أيقونة 60dp + اسم + سطر ثانوي بارتفاع ثابت ليتحاذى كل شيء. */
+    private fun gameTile(iconView: View, name: String, sub: String, nameColor: Int = PandaUi.INK): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            isClickable = true
+            addView(iconView, LinearLayout.LayoutParams(dp(60), dp(60)))
+            addView(PandaUi.text(context, name, 11.5f, nameColor, true).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                setPadding(dp(4), dp(6), dp(4), 0)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(PandaUi.text(context, if (sub.isEmpty()) " " else sub, 9.5f, PandaUi.ORANGE_DARK).apply {
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                gravity = Gravity.CENTER
+                setPadding(dp(4), 0, dp(4), 0)
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+
+    private fun gameCell(pkg: String): View = gameTile(
+        iconView = ImageView(this).apply {
+            setImageDrawable(AppPicker.icon(context, pkg))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        },
+        name = AppPicker.label(this, pkg),
+        sub = prefs.getString("gp_$pkg", null) ?: ""
+    ).apply {
         setOnClickListener { playGame(pkg) }
         setOnLongClickListener { gameOptions(pkg); true }
-        addView(ImageView(context).apply {
-            setImageDrawable(AppPicker.icon(context, pkg))
-            layoutParams = LinearLayout.LayoutParams(dp(54), dp(54))
-        })
-        addView(PandaUi.text(context, AppPicker.label(context, pkg), 11f, PandaUi.INK).apply {
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = Gravity.CENTER
-            setPadding(dp(2), dp(4), dp(2), 0)
-        })
-        val prof = prefs.getString("gp_$pkg", null)
-        if (prof != null) addView(PandaUi.text(context, prof, 9.5f, PandaUi.ORANGE_DARK).apply { maxLines = 1; gravity = Gravity.CENTER })
+    }
+
+    // ---------- التبويبات ----------
+
+    private lateinit var pages: List<View>
+    private val tabViews = ArrayList<TextView>()
+    private val tabNames = listOf("الرئيسية", "العرض", "الأدوات", "المزيد")
+    private var attention = false
+
+    private fun buildTabBar(): View {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = Ui.rounded(Color.WHITE, dp(18).toFloat(), PandaUi.LINE, dp(1))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = dp(14) }
+        }
+        for (i in tabNames.indices) {
+            val t = PandaUi.text(this, tabNames[i], 13.5f, PandaUi.SUB, true).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(10), 0, dp(10))
+                isClickable = true
+                setOnClickListener { selectTab(i) }
+            }
+            tabViews += t
+            bar.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+        selectTab(prefs.getInt("home_tab", 0).coerceIn(0, tabNames.size - 1))
+        return bar
+    }
+
+    private fun selectTab(i: Int) {
+        prefs.edit().putInt("home_tab", i).apply()
+        pages.forEachIndexed { k, p -> p.visibility = if (k == i) View.VISIBLE else View.GONE }
+        for ((k, t) in tabViews.withIndex()) {
+            val on = k == i
+            t.setTextColor(if (on) Color.WHITE else PandaUi.SUB)
+            t.background = if (on) Ui.rounded(PandaUi.ORANGE, dp(14).toFloat()) else null
+        }
+    }
+
+    private fun refreshTabLabels() {
+        val last = tabNames.size - 1
+        if (tabViews.size > last) tabViews[last].text = if (attention) "المزيد  ●" else tabNames[last]
     }
 
     private fun playGame(pkg: String) {
