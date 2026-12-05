@@ -46,18 +46,28 @@ class MainActivity : Activity() {
     private lateinit var extRow: StatusRow
     private val handler = android.os.Handler(android.os.Looper.getMainLooper())
     private lateinit var updateCard: UpdateCard
+    private lateinit var eq: Fx.EqView
+    private lateinit var audioSub: TextView
+    private var themeAtCreate = -1
+    private lateinit var gearV: View
+    private lateinit var tabBarView: View
+    private lateinit var statusCardV: View
+    private lateinit var gamesCardV: View
+    private lateinit var audioCardV: View
+    private lateinit var appearanceCardV: View
+    private var tour: Tour? = null
 
     private val prefs by lazy { getSharedPreferences("audiobridge", Context.MODE_PRIVATE) }
 
     private fun followSub() =
         if (TouchpadService.isFollowEnabled(this)) "مفعّلة — اضغط للإيقاف" else "متوقفة — اضغط للتشغيل"
 
-    private class StatusRow(val view: LinearLayout, val value: TextView, val dot: View)
+    private class StatusRow(val view: LinearLayout, val value: TextView, val dot: Fx.PulseDot)
 
     private fun card(): LinearLayout = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(16), dp(14), dp(16), dp(14))
-        background = Ui.rounded(Color.WHITE, dp(20).toFloat(), PandaUi.LINE, dp(1))
+        background = Ui.rounded(PandaUi.CARD, dp(20).toFloat(), PandaUi.LINE, dp(1))
         layoutParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply { topMargin = dp(6) }
@@ -81,11 +91,12 @@ class MainActivity : Activity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
-            background = Ui.ripple(Ui.rounded(Color.WHITE, dp(20).toFloat(), PandaUi.LINE, dp(1)), accent)
+            background = Ui.ripple(Ui.rounded(PandaUi.CARD, dp(20).toFloat(), PandaUi.LINE, dp(1)), accent)
             isClickable = true
             setOnClickListener { onClick() }
             addView(icon); addView(t); addView(s)
         }
+        Fx.pressable(box)
         return PTile(box, s)
     }
 
@@ -103,34 +114,35 @@ class MainActivity : Activity() {
         val v = PandaUi.text(this, "…", 12f, PandaUi.SUB)
         col.addView(v)
         row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        val dot = View(this).apply { background = Ui.rounded(0xFF9CA3AF.toInt(), dp(6).toFloat()) }
-        row.addView(dot, LinearLayout.LayoutParams(dp(12), dp(12)))
+        val dot = Fx.PulseDot(this)
+        row.addView(dot, LinearLayout.LayoutParams(dp(20), dp(20)))
         return StatusRow(row, v, dot)
     }
 
     private fun setDot(r: StatusRow, ok: Boolean) {
-        r.dot.background = Ui.rounded(if (ok) PandaUi.C_GREEN else 0xFFEF4444.toInt(), dp(6).toFloat())
+        r.dot.color = if (ok) PandaUi.C_GREEN else 0xFFEF4444.toInt()
+        r.dot.pulsing = ok
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = PandaUi.ORANGE
-        window.navigationBarColor = PandaUi.BG
+        window.statusBarColor = PandaUi.BAR
+        window.navigationBarColor = PandaUi.BG_BOTTOM
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(14), dp(0), dp(14), dp(28))
-            setBackgroundColor(PandaUi.BG)
+            // الخلفية على الـ ScrollView
         }
 
         // ---- الرأس البرتقالي ----
-        val header = LinearLayout(this).apply {
+        val header = Fx.AuroraHeader(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(18), dp(40), dp(14), dp(20))
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.parseColor("#E5233A"), Color.parseColor("#A8101F"))
+                intArrayOf(PandaUi.HEAD_A, PandaUi.HEAD_B)
             ).apply { cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat(), dp(26).toFloat()) }
         }
         header.addView(ImageView(this).apply {
@@ -156,7 +168,7 @@ class MainActivity : Activity() {
             }
             addView(statusView)
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        header.addView(android.widget.FrameLayout(this).apply {
+        gearV = android.widget.FrameLayout(this).apply {
             background = Ui.rounded(0x33FFFFFF, dp(22).toFloat())
             addView(android.widget.ImageView(context).apply { setImageDrawable(Icons.drawable(context, Ic.GEAR, Color.WHITE, 22)) },
                 android.widget.FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER))
@@ -165,7 +177,8 @@ class MainActivity : Activity() {
                     startActivity(Intent(this@MainActivity, CalibrationActivity::class.java))
                 })
             }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+        }
+        header.addView(gearV, LinearLayout.LayoutParams(dp(44), dp(44)))
         root.addView(header, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         updateCard = UpdateCard(this)
@@ -182,8 +195,22 @@ class MainActivity : Activity() {
         // ---- التحديث التلقائي ----
         more.addView(updateCard.view)
 
+        // ---- المظهر والحركة والجولة ----
+        more.addView(sectionTitle("المظهر والحركة", Ic.LAYERS))
+        val ap = card()
+        appearanceCardV = ap
+        ap.addView(ThemeUi.chooser(this) { recreate() })
+        ap.addView(PandaUi.switchRow(this, "الحركات والتأثيرات", Theme.animOn(this)) { Theme.setAnim(this, it) }
+            .apply { setPadding(dp(2), dp(14), dp(2), 0) })
+        ap.addView(PandaUi.actionButton(this, "جولة تفاعلية في التطبيق", Ic.PLAY, true) { startTour() })
+        ap.addView(PandaUi.actionButton(this, "إعادة شاشة الترحيب", Ic.REWIND, false) {
+            startActivity(Intent(this, OnboardingActivity::class.java))
+        })
+        more.addView(ap)
+
         // ---- الحالة: أجهزة / Shizuku / الشاشة ----
         val st = card()
+        statusCardV = st
         devRow = statusRow(Ic.GAMEPAD, "الأجهزة المتصلة (يد/كيبورد/ماوس)") {
             startActivity(Intent(this, CalibrationActivity::class.java))
         }
@@ -197,6 +224,7 @@ class MainActivity : Activity() {
         // ---- ألعابي ----
         home.addView(sectionTitle("ألعابي", Ic.TARGET))
         val gc = card()
+        gamesCardV = gc
         gamesBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         gc.addView(gamesBox)
         gc.addView(PandaUi.text(this, "اضغط للتشغيل على الشاشة الكبيرة  •  اضغط مطولًا للخيارات", 10.5f, PandaUi.SUB).apply { gravity = Gravity.CENTER; setPadding(0, dp(6), 0, 0) })
@@ -206,7 +234,23 @@ class MainActivity : Activity() {
         // ---- الصوت ----
         home.addView(sectionTitle("الصوت", Ic.VOLUME))
         val audio = card()
+        audioCardV = audio
+        val audioHead = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        audioHead.addView(PandaUi.iconBox(this, Ic.SPEAKER, PandaUi.C_ORANGE, 42, 22, 13))
+        val audioCol = PandaUi.column(this).apply { setPadding(dp(12), 0, dp(8), 0) }
+        audioCol.addView(PandaUi.text(this, "جسر الصوت", 14.5f, PandaUi.INK, true))
+        audioSub = PandaUi.text(this, "متوقف", 12f, PandaUi.SUB)
+        audioCol.addView(audioSub)
+        audioHead.addView(audioCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        eq = Fx.EqView(this)
+        audioHead.addView(eq, LinearLayout.LayoutParams(dp(46), dp(28)))
+        audio.addView(audioHead)
         toggle = Button(this).apply {
+            Fx.pressable(this)
             textSize = 17f
             setPadding(dp(16), dp(14), dp(16), dp(14))
             setOnClickListener { onToggle() }
@@ -321,20 +365,50 @@ class MainActivity : Activity() {
         })
 
         handler.post { handleShortcut(intent) }
+        themeAtCreate = Theme.id(this)
 
         // يتكيّف مع كل الشاشات: عرض أقصى مريح على الشاشات الكبيرة، وكامل العرض على الهواتف
         val maxW = dp(680)
         val screenW = resources.displayMetrics.widthPixels
         setContentView(ScrollView(this).apply {
-            setBackgroundColor(PandaUi.BG)
+            background = PandaUi.pageBg()
             addView(
                 root,
                 android.widget.FrameLayout.LayoutParams(minOf(maxW, screenW), ViewGroup.LayoutParams.WRAP_CONTENT)
                     .apply { gravity = Gravity.CENTER_HORIZONTAL }
             )
         })
+
+        val quick = intent?.getStringExtra("do") != null
+        if (!Theme.onboarded(this) && !quick) {
+            Fx.introShown = true
+            handler.post { startActivity(Intent(this, OnboardingActivity::class.java)) }
+        } else if (savedInstanceState == null && !quick) {
+            Fx.intro(this) { Fx.enterChildren(pages[curTab] as ViewGroup, 120L) }
+        } else {
+            Fx.enterChildren(pages[curTab] as ViewGroup)
+        }
     }
 
+    // ---------- الجولة التفاعلية ----------
+
+    fun startTour() {
+        if (tour != null) return
+        selectTab(0, animate = false)
+        fun page(i: Int, child: Int): View? = (pages[i] as ViewGroup).getChildAt(child)
+        val steps = listOf(
+            Tour.Step("أهلًا بك", "هنا التبويبات الأربعة: الرئيسية والعرض والأدوات والمزيد. اضغط أي تبويب للانتقال.", { selectTab(0) }) { tabBarView },
+            Tour.Step("حالة الأجهزة", "يظهر هنا هل اليد أو الكيبورد أو الماوس متصلة، وهل Shizuku يعمل، وهل الشاشة الخارجية ظاهرة. النقطة الخضراء تعني جاهز.", { selectTab(0) }) { statusCardV },
+            Tour.Step("ألعابي", "أضف ألعابك هنا. اضغط للعبة لتشغيلها على الشاشة الكبيرة مع لمس مباشر، واضغط مطولًا لاختيار ملف الأزرار أو تعديله فوق اللعبة.", { selectTab(0) }) { gamesCardV },
+            Tour.Step("جسر الصوت", "زر التشغيل ينقل صوت التابلت إلى الشاشة، والأعمدة تتحرك حين يعمل. تحكم بالتضخيم العام أو لكل تطبيق.", { selectTab(0) }) { audioCardV },
+            Tour.Step("العرض على الشاشة الكبيرة", "شاشة العرض بلمس مباشر، مساحة العمل بتقسيم الشاشة، المتابعة التلقائية، آخر تطبيق، اختيار تطبيق، وربط الأزرار.", { selectTab(1) }) { page(1, 1) },
+            Tour.Step("أدوات سريعة", "لوحة اللمس، معايرة اليد، التشخيص الذي يصلح المشاكل، ويوتيوب والمتصفح على الشاشة الكبيرة.", { selectTab(2) }) { page(2, 1) },
+            Tour.Step("التحديث التلقائي", "يفحص التطبيق وجود نسخة جديدة وينزّلها ويثبّتها. هنا الحالة والزر اليدوي وإعداد التوكن.", { selectTab(3) }) { updateCard.view },
+            Tour.Step("المظهر والحركة", "بدّل بين المظهر الأخضر البرونزي والأحمر، وأوقف الحركات إن شئت، وأعد هذه الجولة أو شاشة الترحيب متى أردت.", { selectTab(3) }) { appearanceCardV },
+            Tour.Step("إعدادات الأزرار والحساسية", "من هذه الأيقونة تضبط مؤشر التصويب والجيرو وإخفاء الأزرار وغيرها.", { selectTab(0) }) { gearV }
+        )
+        tour = Tour(this, steps) { tour = null; selectTab(0) }.also { it.start() }
+    }
     // ---------- ألعابي ----------
 
     private fun games(): MutableList<String> {
@@ -358,7 +432,7 @@ class MainActivity : Activity() {
         for (pkg in list) cells += gameCell(pkg)
         cells += gameTile(
             iconView = android.widget.FrameLayout(this).apply {
-                background = Ui.rounded(0xFFFDECEE.toInt(), dp(16).toFloat(), PandaUi.ORANGE, dp(1))
+                background = Ui.rounded((PandaUi.ORANGE and 0x00FFFFFF) or 0x24000000, dp(16).toFloat(), PandaUi.ORANGE, dp(1))
                 addView(ImageView(context).apply { setImageDrawable(Icons.drawable(context, Ic.PLUS, PandaUi.C_ORANGE, 26)) },
                     android.widget.FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER))
             },
@@ -388,6 +462,7 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             isClickable = true
+            Fx.pressable(this)
             addView(iconView, LinearLayout.LayoutParams(dp(60), dp(60)))
             addView(PandaUi.text(context, name, 11.5f, nameColor, true).apply {
                 maxLines = 1
@@ -422,15 +497,22 @@ class MainActivity : Activity() {
     private val tabNames = listOf("الرئيسية", "العرض", "الأدوات", "المزيد")
     private var attention = false
 
+    private lateinit var tabIndicator: View
+    private lateinit var tabRow: LinearLayout
+    private var curTab = 0
+    private var tabsReady = false
+
     private fun buildTabBar(): View {
-        val bar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
+        val frame = android.widget.FrameLayout(this).apply {
             setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = Ui.rounded(Color.WHITE, dp(18).toFloat(), PandaUi.LINE, dp(1))
+            background = Ui.rounded(PandaUi.CARD, dp(18).toFloat(), PandaUi.LINE, dp(1))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(14) }
         }
+        tabIndicator = View(this).apply { background = PandaUi.accentBg(dp(14)) }
+        frame.addView(tabIndicator, android.widget.FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.LEFT))
+        tabRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         for (i in tabNames.indices) {
             val t = PandaUi.text(this, tabNames[i], 13.5f, PandaUi.SUB, true).apply {
                 gravity = Gravity.CENTER
@@ -439,20 +521,39 @@ class MainActivity : Activity() {
                 setOnClickListener { selectTab(i) }
             }
             tabViews += t
-            bar.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            tabRow.addView(t, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
-        selectTab(prefs.getInt("home_tab", 0).coerceIn(0, tabNames.size - 1))
-        return bar
+        frame.addView(tabRow, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        tabRow.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> moveIndicator(curTab, false) }
+        selectTab(prefs.getInt("home_tab", 0).coerceIn(0, tabNames.size - 1), animate = false)
+        tabsReady = true
+        tabBarView = frame
+        return frame
     }
 
-    private fun selectTab(i: Int) {
+    private fun moveIndicator(i: Int, animate: Boolean) {
+        val t = tabViews.getOrNull(i) ?: return
+        if (t.width == 0) return
+        val lp = tabIndicator.layoutParams
+        if (lp.width != t.width) { lp.width = t.width; tabIndicator.layoutParams = lp }
+        val x = t.left.toFloat()
+        if (animate && Fx.on(this)) {
+            tabIndicator.animate().translationX(x).setDuration(300)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+        } else {
+            tabIndicator.translationX = x
+        }
+    }
+
+    fun selectTab(i: Int, animate: Boolean = true) {
+        curTab = i
         prefs.edit().putInt("home_tab", i).apply()
         pages.forEachIndexed { k, p -> p.visibility = if (k == i) View.VISIBLE else View.GONE }
         for ((k, t) in tabViews.withIndex()) {
-            val on = k == i
-            t.setTextColor(if (on) Color.WHITE else PandaUi.SUB)
-            t.background = if (on) Ui.rounded(PandaUi.ORANGE, dp(14).toFloat()) else null
+            t.setTextColor(if (k == i) PandaUi.ON_ACCENT else PandaUi.SUB)
         }
+        moveIndicator(i, animate)
+        if (animate && tabsReady) Fx.enterChildren(pages[i] as ViewGroup)
     }
 
     private fun refreshTabLabels() {
@@ -586,6 +687,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (Theme.id(this) != themeAtCreate) { recreate(); return }
+        if (prefs.getBoolean("start_tour", false) && Theme.onboarded(this)) {
+            prefs.edit().putBoolean("start_tour", false).apply()
+            handler.postDelayed({ startTour() }, 800)
+        }
         AudioBridgeService.onStatusChanged = { s -> runOnUiThread { render(s) } }
         render(AudioBridgeService.status)
         refreshDisplayInfo()
@@ -602,15 +708,19 @@ class MainActivity : Activity() {
 
     private fun render(status: String) {
         statusView.text = status
-        toggle.text = if (AudioBridgeService.running) "  إيقاف الجسر" else "  تشغيل الجسر"
+        val on = AudioBridgeService.running
+        eq.active = on
+        audioSub.text = if (on) "يعمل الآن" else "متوقف"
+        val fg = if (on) Color.WHITE else PandaUi.ON_ACCENT
+        toggle.text = if (on) "  إيقاف الجسر" else "  تشغيل الجسر"
         toggle.setCompoundDrawablesRelativeWithIntrinsicBounds(
-            Icons.drawable(this, if (AudioBridgeService.running) Ic.STOP else Ic.PLAY, Color.WHITE, 20), null, null, null
+            Icons.drawable(this, if (on) Ic.STOP else Ic.PLAY, fg, 20), null, null, null
         )
         toggle.isAllCaps = false
         toggle.stateListAnimator = null
-        toggle.setTextColor(Color.WHITE)
+        toggle.setTextColor(fg)
         toggle.background = Ui.ripple(
-            Ui.rounded(if (AudioBridgeService.running) 0xFFEF4444.toInt() else PandaUi.ORANGE, dp(16).toFloat()), Color.WHITE
+            if (on) Ui.rounded(0xFFEF4444.toInt(), dp(16).toFloat()) else PandaUi.accentBg(dp(16)), fg
         )
     }
 

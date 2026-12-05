@@ -107,7 +107,7 @@ class MapperActivity : Activity() {
         bannerDone = TextView(this).apply {
             text = "تم"
             textSize = 14f
-            setTextColor(Color.WHITE)
+            setTextColor(PandaUi.ON_ACCENT)
             gravity = Gravity.CENTER
             background = PandaUi.rounded(PandaUi.ORANGE, dp(18))
             setPadding(dp(16), dp(7), dp(16), dp(7))

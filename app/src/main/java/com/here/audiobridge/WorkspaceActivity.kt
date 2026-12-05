@@ -40,7 +40,7 @@ class WorkspaceActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = PandaUi.ORANGE
+        window.statusBarColor = PandaUi.BAR
         window.navigationBarColor = PandaUi.BG
 
         val root = LinearLayout(this).apply {
@@ -174,7 +174,7 @@ class WorkspaceActivity : Activity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 isClickable = true
-                background = Ui.ripple(Ui.rounded(Color.WHITE, dp(20).toFloat(), PandaUi.LINE, dp(1)), PandaUi.ORANGE)
+                background = Ui.ripple(Ui.rounded(PandaUi.CARD, dp(20).toFloat(), PandaUi.LINE, dp(1)), PandaUi.ORANGE)
             }
             card.addView(PandaUi.iconBox(this, Ic.WINDOWS, PandaUi.C_VIOLET, 42, 22, 13))
             val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0) }
@@ -206,7 +206,7 @@ class WorkspaceActivity : Activity() {
 
     private inner class SlotsView(ctx: Context) : View(ctx) {
         private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1F2937.toInt() }
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = PandaUi.CARD }
         private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = PandaUi.ORANGE; style = Paint.Style.STROKE; strokeWidth = dp(2).toFloat()
         }

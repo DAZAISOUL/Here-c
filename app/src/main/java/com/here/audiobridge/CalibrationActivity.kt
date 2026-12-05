@@ -49,7 +49,7 @@ class CalibrationActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Calib.load(this)
-        window.statusBarColor = PandaUi.ORANGE
+        window.statusBarColor = PandaUi.BAR
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(PandaUi.BG)
@@ -59,14 +59,14 @@ class CalibrationActivity : Activity() {
             textSize = 18f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            setBackgroundColor(PandaUi.ORANGE)
+            setBackgroundColor(PandaUi.BAR)
             setPadding(dp(18), dp(16), dp(18), dp(14))
         })
         tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(dp(10), dp(10), dp(10), dp(4)) }
         root.addView(tabs)
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = PandaUi.rounded(Color.WHITE, dp(18))
+            background = PandaUi.rounded(PandaUi.CARD, dp(18))
             setPadding(dp(14), dp(12), dp(14), dp(12))
         }
         pad = PadView(this)
@@ -193,9 +193,9 @@ class CalibrationActivity : Activity() {
 
         private fun btn(c: Canvas, cx: Float, cy: Float, r: Float, label: String, code: Int) {
             val on = code in pressed
-            p.color = if (on) PandaUi.ORANGE else 0xFFE5E7EB.toInt()
+            p.color = if (on) PandaUi.ORANGE else PandaUi.LINE
             c.drawCircle(cx, cy, r, p)
-            t.color = if (on) Color.WHITE else PandaUi.INK
+            t.color = if (on) PandaUi.ON_ACCENT else PandaUi.INK
             t.textSize = r * 0.9f
             c.drawText(label, cx, cy + r * 0.32f, t)
         }

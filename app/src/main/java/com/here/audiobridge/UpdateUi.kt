@@ -49,7 +49,7 @@ class UpdateCard(private val act: Activity) {
         view = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(14), dp(16), dp(14))
-            background = Ui.rounded(Color.WHITE, dp(20).toFloat(), PandaUi.LINE, dp(1))
+            background = Ui.rounded(PandaUi.CARD, dp(20).toFloat(), PandaUi.LINE, dp(1))
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(10) }

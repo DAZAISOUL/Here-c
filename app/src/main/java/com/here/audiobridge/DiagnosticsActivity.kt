@@ -30,7 +30,7 @@ class DiagnosticsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.statusBarColor = PandaUi.ORANGE
+        window.statusBarColor = PandaUi.BAR
         window.navigationBarColor = PandaUi.BG
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL

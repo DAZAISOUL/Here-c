@@ -23,24 +23,45 @@ import kotlin.math.min
 
 /** عناصر واجهة بأسلوب Panda: بطاقات بيضاء وزر برتقالي وحوارات مدوّرة. */
 object PandaUi {
-    val ORANGE = 0xFFE11D2E.toInt()
-    val ORANGE_DARK = 0xFFA3101F.toInt()
-    val INK = 0xFF1F2937.toInt()
-    val SUB = 0xFF6B7280.toInt()
-    val PAPER = 0xFFFFFFFF.toInt()
-    val BG = 0xFFF3F4F6.toInt()
-    val LINE = 0xFFE5E7EB.toInt()
-    val GREEN = 0xFF22C55E.toInt()
+    // الألوان متغيّرة: يضبطها Theme.apply حسب المظهر المختار (فاتح أحمر / داكن أخضر وبرونزي).
+    var ORANGE = 0xFFE11D2E.toInt()        // لون التمييز الأساسي
+    var ORANGE_DARK = 0xFFA3101F.toInt()
+    var INK = 0xFF1F2937.toInt()
+    var SUB = 0xFF6B7280.toInt()
+    var PAPER = 0xFFFFFFFF.toInt()
+    var BG = 0xFFF3F4F6.toInt()
+    var LINE = 0xFFE5E7EB.toInt()
+    var GREEN = 0xFF22C55E.toInt()
+    var CARD = 0xFFFFFFFF.toInt()          // خلفية البطاقات
+    var ON_ACCENT = 0xFFFFFFFF.toInt()     // لون النص/الأيقونة فوق لون التمييز
+    var BAR = 0xFFE11D2E.toInt()           // شريط الحالة والرؤوس
+    var HEAD_A = 0xFFE5233A.toInt()        // تدرّج الرأس
+    var HEAD_B = 0xFFA8101F.toInt()
+    var BG_TOP = 0xFFF3F4F6.toInt()        // تدرّج خلفية الصفحة
+    var BG_BOTTOM = 0xFFF3F4F6.toInt()
+    var DARK = false
 
-    // ألوان تمييز عميقة تناسب الخلفية الفاتحة
-    val C_ORANGE = 0xFFD0152B.toInt()
-    val C_BLUE = 0xFF2563EB.toInt()
-    val C_VIOLET = 0xFF7C3AED.toInt()
-    val C_TEAL = 0xFF0D9488.toInt()
-    val C_PINK = 0xFFDB2777.toInt()
-    val C_RED = 0xFFDC2626.toInt()
-    val C_GREEN = 0xFF16A34A.toInt()
-    val C_AMBER = 0xFFD97706.toInt()
+    // ألوان تمييز ثانوية
+    var C_ORANGE = 0xFFD0152B.toInt()
+    var C_BLUE = 0xFF2563EB.toInt()
+    var C_VIOLET = 0xFF7C3AED.toInt()
+    var C_TEAL = 0xFF0D9488.toInt()
+    var C_PINK = 0xFFDB2777.toInt()
+    var C_RED = 0xFFDC2626.toInt()
+    var C_GREEN = 0xFF16A34A.toInt()
+    var C_AMBER = 0xFFD97706.toInt()
+
+    /** خلفية الصفحة (تدرّج هادئ في المظهر الداكن). */
+    fun pageBg(): android.graphics.drawable.Drawable =
+        GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(BG_TOP, BG_BOTTOM))
+
+    /** تعبئة لون التمييز: معدن برونزي مصقول في الداكن، لون مصمت في الفاتح. */
+    fun accentBg(radiusPx: Int): GradientDrawable =
+        if (DARK) GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(0xFFE2B684.toInt(), 0xFFBA8450.toInt(), 0xFFD9A872.toInt(), 0xFFA9703F.toInt())
+        ).apply { cornerRadius = radiusPx.toFloat() }
+        else rounded(ORANGE, radiusPx)
 
     fun iconView(ctx: Context, ic: Ic, color: Int, sizeDp: Int = 22) = android.widget.ImageView(ctx).apply {
         setImageDrawable(Icons.drawable(ctx, ic, color, sizeDp))
@@ -73,7 +94,7 @@ object PandaUi {
     /** زر/خيار فاتح بأيقونة ونص. */
     fun iconChip(ctx: Context, ic: Ic, label: String, selected: Boolean = false, danger: Boolean = false, onClick: () -> Unit): LinearLayout {
         val fg = when {
-            selected -> Color.WHITE
+            selected -> ON_ACCENT
             danger -> C_RED
             else -> INK
         }
@@ -84,7 +105,7 @@ object PandaUi {
             setPadding(dp(ctx, 14), dp(ctx, 10), dp(ctx, 14), dp(ctx, 10))
             isClickable = true
             setOnClickListener { onClick() }
-            addView(android.widget.ImageView(ctx).apply { setImageDrawable(Icons.drawable(ctx, ic, if (selected) Color.WHITE else if (danger) C_RED else C_ORANGE, 20)) },
+            addView(android.widget.ImageView(ctx).apply { setImageDrawable(Icons.drawable(ctx, ic, if (selected) ON_ACCENT else if (danger) C_RED else C_ORANGE, 20)) },
                 LinearLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20)).apply { marginEnd = dp(ctx, 10) })
             addView(text(ctx, label, 14f, fg))
         }
@@ -105,10 +126,10 @@ object PandaUi {
     fun primary(ctx: Context, label: String, onClick: () -> Unit) = TextView(ctx).apply {
         text = label
         textSize = 15f
-        setTextColor(Color.WHITE)
+        setTextColor(ON_ACCENT)
         gravity = Gravity.CENTER
         setTypeface(typeface, android.graphics.Typeface.BOLD)
-        background = rounded(ORANGE, dp(ctx, 22))
+        background = accentBg(dp(ctx, 22))
         setPadding(dp(ctx, 28), dp(ctx, 10), dp(ctx, 28), dp(ctx, 10))
         setOnClickListener { onClick() }
     }
@@ -128,7 +149,7 @@ object PandaUi {
         text = label
         textSize = 13f
         gravity = Gravity.CENTER
-        setTextColor(if (selected) Color.WHITE else INK)
+        setTextColor(if (selected) ON_ACCENT else INK)
         background = rounded(if (selected) ORANGE else BG, dp(ctx, 14))
         setPadding(dp(ctx, 14), dp(ctx, 8), dp(ctx, 14), dp(ctx, 8))
         setOnClickListener { onClick() }
@@ -173,7 +194,7 @@ object PandaUi {
             val r = dp(ctx, 26).toFloat()
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(0xFFE5233A.toInt(), 0xFFA8101F.toInt())
+                intArrayOf(HEAD_A, HEAD_B)
             ).apply { cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, r, r, r, r) }
             if (ic != null) addView(
                 android.widget.FrameLayout(ctx).apply {
@@ -196,15 +217,15 @@ object PandaUi {
             gravity = Gravity.CENTER
             setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14))
             background = Ui.ripple(
-                if (primary) rounded(ORANGE, dp(ctx, 16)) else Ui.rounded(Color.WHITE, dp(ctx, 16).toFloat(), LINE, dp(ctx, 1)),
-                if (primary) Color.WHITE else ORANGE
+                if (primary) accentBg(dp(ctx, 16)) else Ui.rounded(CARD, dp(ctx, 16).toFloat(), LINE, dp(ctx, 1)),
+                if (primary) ON_ACCENT else ORANGE
             )
             isClickable = true
             setOnClickListener { onClick() }
             if (ic != null) addView(android.widget.ImageView(ctx).apply {
-                setImageDrawable(Icons.drawable(ctx, ic, if (primary) Color.WHITE else C_ORANGE, 20))
+                setImageDrawable(Icons.drawable(ctx, ic, if (primary) ON_ACCENT else C_ORANGE, 20))
             }, LinearLayout.LayoutParams(dp(ctx, 20), dp(ctx, 20)).apply { marginEnd = dp(ctx, 10) })
-            addView(text(ctx, label, 15f, if (primary) Color.WHITE else INK, primary))
+            addView(text(ctx, label, 15f, if (primary) ON_ACCENT else INK, primary))
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(ctx, 10) }
         }
 
@@ -212,7 +233,7 @@ object PandaUi {
     fun card(ctx: Context): LinearLayout = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14))
-        background = Ui.rounded(Color.WHITE, dp(ctx, 20).toFloat(), LINE, dp(ctx, 1))
+        background = Ui.rounded(CARD, dp(ctx, 20).toFloat(), LINE, dp(ctx, 1))
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(ctx, 10) }
     }
 
@@ -236,11 +257,11 @@ object PandaUi {
             isChecked = checked
             thumbTintList = ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(ORANGE, 0xFFF9FAFB.toInt())
+                intArrayOf(ORANGE, if (DARK) 0xFF9DBBAE.toInt() else 0xFFF9FAFB.toInt())
             )
             trackTintList = ColorStateList(
                 arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(0x66E11D2E, 0xFFD1D5DB.toInt())
+                intArrayOf((ORANGE and 0x00FFFFFF) or 0x66000000, if (DARK) 0xFF1F5C4A.toInt() else 0xFFD1D5DB.toInt())
             )
             setOnCheckedChangeListener { _, v -> onChange(v) }
         }

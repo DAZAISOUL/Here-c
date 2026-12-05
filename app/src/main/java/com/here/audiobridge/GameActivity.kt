@@ -872,9 +872,9 @@ class GameActivity : Activity() {
         setPadding(dp(12), dp(8), dp(14), dp(8))
         isClickable = true
         setOnClickListener { onClick() }
-        addView(android.widget.ImageView(context).apply { setImageDrawable(Icons.drawable(context, ic, Color.WHITE, 18)) },
+        addView(android.widget.ImageView(context).apply { setImageDrawable(Icons.drawable(context, ic, if (strong) PandaUi.ON_ACCENT else Color.WHITE, 18)) },
             LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(6) })
-        addView(TextView(context).apply { text = label; textSize = 13f; setTextColor(Color.WHITE) })
+        addView(TextView(context).apply { text = label; textSize = 13f; setTextColor(if (strong) PandaUi.ON_ACCENT else Color.WHITE) })
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
     }
 
