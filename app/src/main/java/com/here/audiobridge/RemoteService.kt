@@ -198,8 +198,37 @@ class RemoteService : IRemote.Stub() {
             }
             if (reg != 0) throw IllegalStateException("registerAudioPolicy=$reg")
             micPolicy = policy
-            val track = policyCls.getMethod("createAudioTrackSource", mixCls).invoke(policy, mix) as AudioTrack?
-                ?: throw IllegalStateException("createAudioTrackSource=null")
+            var track = try {
+                policyCls.getMethod("createAudioTrackSource", mixCls).invoke(policy, mix) as AudioTrack?
+            } catch (e: Throwable) { null }
+            if (track == null) {
+                // الدالة الجاهزة رفضت (غالبًا فحص الصلاحية داخل AudioPolicy)، فننشئ المصدر يدويًا كما تفعل هي.
+                val why = try {
+                    val m = policyCls.getDeclaredMethod("policyReadyToUse").apply { isAccessible = true }
+                    "policyReadyToUse=${m.invoke(policy)}"
+                } catch (e: Throwable) { "policyReadyToUse؟" }
+                try {
+                    val reg = mixCls.getMethod("getRegistration").invoke(mix) as String
+                    val ab = AudioAttributes.Builder()
+                    ab.setUsage(15) // USAGE_VIRTUAL_SOURCE
+                    val addTag = AudioAttributes.Builder::class.java.getMethod("addTag", String::class.java)
+                    addTag.invoke(ab, "addr=$reg")
+                    addTag.invoke(ab, "fixedVolume")
+                    val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(micRate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
+                    val min = AudioTrack.getMinBufferSize(micRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+                    track = AudioTrack(
+                        ab.build(), fmt, maxOf(min, micFrame * 2 * 8), AudioTrack.MODE_STREAM,
+                        AudioManager.AUDIO_SESSION_ID_GENERATE
+                    )
+                    if (track.state != AudioTrack.STATE_INITIALIZED) {
+                        throw IllegalStateException("AudioTrack لم يهيَّأ ($why)")
+                    }
+                } catch (e: Throwable) {
+                    throw IllegalStateException("إنشاء مصدر الصوت فشل ($why): ${root(e)}")
+                }
+            }
+            track!!
             track.play()
             micTrack = track
 
