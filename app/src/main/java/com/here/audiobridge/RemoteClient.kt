@@ -30,6 +30,14 @@ object RemoteClient {
         }
     }
 
+    /** يربط وينتظر حتى تتصل الخدمة (أو تنتهي المهلة). من خيط خلفي. */
+    fun await(ctx: Context, ms: Long = 4000): IRemote? {
+        try { bind(ctx) } catch (_: Throwable) { return null }
+        val end = System.currentTimeMillis() + ms
+        while (remote == null && System.currentTimeMillis() < end) Thread.sleep(100)
+        return remote
+    }
+
     fun bind(ctx: Context) {
         if (bound || remote != null) return
         val args = Shizuku.UserServiceArgs(
@@ -38,7 +46,7 @@ object RemoteClient {
             .daemon(false)
             .processNameSuffix("remote")
             .debuggable(false)
-            .version(2)
+            .version(3)
         bound = true
         try {
             Shizuku.bindUserService(args, conn)

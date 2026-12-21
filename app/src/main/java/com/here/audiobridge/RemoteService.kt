@@ -5,7 +5,15 @@ import android.content.ContextWrapper
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.os.Build
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.AudioRecord
+import android.media.AudioTrack
+import android.media.MediaRecorder
 import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
 import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Process
@@ -135,6 +143,257 @@ class RemoteService : IRemote.Stub() {
         }
     }
 
+
+    // ---------------- المايك الافتراضي ----------------
+    // يسجّل سياسة صوت (AudioPolicy) بصلاحية MODIFY_AUDIO_ROUTING التي يملكها shell،
+    // فيصير أي تطبيق يسجّل من المايك يسمع ما نكتبه في AudioTrack المصدر بدل المايك الحقيقي.
+
+    private val micRate = 48000
+    private val micFrame = 960 // 20 مللي ثانية، أحادي
+    @Volatile private var micOn = false
+    private var micPolicy: Any? = null
+    private var micTrack: AudioTrack? = null
+    private var micRec: AudioRecord? = null
+    private var micThread: Thread? = null
+    private var micLooper: android.os.HandlerThread? = null
+    @Volatile private var micFileGain = 1f
+    @Volatile private var micRealGain = 1f
+    @Volatile private var micNote = ""
+    @Volatile private var micFeeding = false
+    @Volatile private var micGen = 0
+    private var micFeedIn: java.io.InputStream? = null
+    private val micQueue = java.util.concurrent.ArrayBlockingQueue<ShortArray>(60)
+
+    @Synchronized
+    override fun micOpen(passthrough: Boolean): String {
+        if (micOn) return ""
+        micNote = ""
+        return try {
+            val ctx = shellCtx()
+            val lt = android.os.HandlerThread("here-micpolicy").also { it.start() }
+            micLooper = lt
+            var excluded = true
+            var mix: Any
+            var policy: Any
+            var reg: Int
+            val am = ctx.getSystemService(AudioManager::class.java)
+            val policyCls = Class.forName("android.media.audiopolicy.AudioPolicy")
+            val mixCls = Class.forName("android.media.audiopolicy.AudioMix")
+            fun attempt(exclude: Boolean): Triple<Any, Any, Int> {
+                val m = buildMix(exclude)
+                val pb = Class.forName("android.media.audiopolicy.AudioPolicy\$Builder")
+                val b = pb.getConstructor(Context::class.java).newInstance(ctx)
+                pb.getMethod("addMix", mixCls).invoke(b, m)
+                pb.getMethod("setLooper", Looper::class.java).invoke(b, lt.looper)
+                val pol = pb.getMethod("build").invoke(b)!!
+                val r = AudioManager::class.java.getMethod("registerAudioPolicy", policyCls).invoke(am, pol) as Int
+                return Triple(m, pol, r)
+            }
+            try {
+                val t = attempt(true); mix = t.first; policy = t.second; reg = t.third
+            } catch (e: Throwable) {
+                excluded = false
+                micNote = "بدون استثناء uid: ${root(e)}. "
+                val t = attempt(false); mix = t.first; policy = t.second; reg = t.third
+            }
+            if (reg != 0) throw IllegalStateException("registerAudioPolicy=$reg")
+            micPolicy = policy
+            val track = policyCls.getMethod("createAudioTrackSource", mixCls).invoke(policy, mix) as AudioTrack?
+                ?: throw IllegalStateException("createAudioTrackSource=null")
+            track.play()
+            micTrack = track
+
+            micRec = null
+            if (passthrough) {
+                if (!excluded) {
+                    micNote += "المايك الحقيقي معطّل (لا استثناء للـ uid)."
+                } else try {
+                    val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(micRate).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
+                    val ab = AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.MIC)
+                        .setAudioFormat(fmt).setBufferSizeInBytes(micFrame * 2 * 6)
+                    if (Build.VERSION.SDK_INT >= 31) ab.setContext(ctx)
+                    val rec = ab.build()
+                    if (rec.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("AudioRecord لم يهيَّأ")
+                    rec.startRecording()
+                    micRec = rec
+                } catch (t: Throwable) {
+                    micNote += "المايك الحقيقي غير متاح: ${root(t)}"
+                }
+            }
+            micQueue.clear()
+            micOn = true
+            micThread = Thread({ micLoop() }, "here-micfeed").also { it.start() }
+            ""
+        } catch (t: Throwable) {
+            val e = "المايك الافتراضي: ${root(t)}"
+            micNote = e
+            micTeardown()
+            e
+        }
+    }
+
+    /** يبني AudioMix من نوع «مسجّلين» يطابق كل أوضاع المايك، مع استثناء uid هذه الخدمة اختياريًا. */
+    private fun buildMix(excludeSelf: Boolean): Any {
+        val intT = Int::class.javaPrimitiveType!!
+        val rcls = Class.forName("android.media.audiopolicy.AudioMixingRule")
+        val rb = Class.forName("android.media.audiopolicy.AudioMixingRule\$Builder")
+        val builder = rb.getConstructor().newInstance()
+        val add = rb.getMethod("addRule", AudioAttributes::class.java, intT)
+        val matchPreset = rcls.getField("RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET").getInt(null)
+        val setPreset = try {
+            AudioAttributes.Builder::class.java.getMethod("setInternalCapturePreset", intT)
+        } catch (_: Throwable) {
+            AudioAttributes.Builder::class.java.getMethod("setCapturePreset", intT)
+        }
+        // MIC, CAMCORDER, VOICE_RECOGNITION, VOICE_COMMUNICATION, UNPROCESSED, VOICE_PERFORMANCE
+        for (pr in intArrayOf(1, 5, 6, 7, 9, 10)) {
+            try {
+                val ab = AudioAttributes.Builder()
+                setPreset.invoke(ab, pr)
+                add.invoke(builder, ab.build(), matchPreset)
+            } catch (_: Throwable) {
+                // بعض الأوضاع غير موجودة في كل إصدار
+            }
+        }
+        if (excludeSelf) {
+            val matchUid = rcls.getField("RULE_MATCH_UID").getInt(null)
+            rb.getMethod("excludeMixRule", intT, Any::class.java).invoke(builder, matchUid, Process.myUid())
+        }
+        val rule = rb.getMethod("build").invoke(builder)
+        val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+            .setSampleRate(micRate).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
+        val mb = Class.forName("android.media.audiopolicy.AudioMix\$Builder")
+        val b = mb.getConstructor(rcls).newInstance(rule)
+        mb.getMethod("setFormat", AudioFormat::class.java).invoke(b, fmt)
+        mb.getMethod("setRouteFlags", intT).invoke(b, 2) // ROUTE_FLAG_LOOP_BACK
+        return mb.getMethod("build").invoke(b)!!
+    }
+
+    private fun micLoop() {
+        val tr = micTrack ?: return
+        val out = ShortArray(micFrame)
+        val mic = ShortArray(micFrame)
+        while (micOn) {
+            val f = micQueue.poll()
+            val rec = micRec
+            var gotMic = false
+            if (rec != null) {
+                var n = 0
+                while (n < micFrame && micOn) {
+                    val r = rec.read(mic, n, micFrame - n)
+                    if (r <= 0) break
+                    n += r
+                }
+                gotMic = n == micFrame
+            }
+            val fg = micFileGain
+            val mg = micRealGain
+            for (i in 0 until micFrame) {
+                var v = 0f
+                if (f != null) v += f[i] * fg
+                if (gotMic) v += mic[i] * mg
+                out[i] = v.coerceIn(-32768f, 32767f).toInt().toShort()
+            }
+            val w = try { tr.write(out, 0, micFrame) } catch (_: Throwable) { -1 }
+            if (w < 0) try { Thread.sleep(20) } catch (_: InterruptedException) { }
+        }
+    }
+
+    @Synchronized
+    override fun micFeed(pcm: ParcelFileDescriptor): String {
+        if (!micOn) {
+            try { pcm.close() } catch (_: Throwable) { }
+            return "المايك الافتراضي غير مفعّل"
+        }
+        micCancelInternal()
+        val gen = ++micGen
+        val ins = ParcelFileDescriptor.AutoCloseInputStream(pcm)
+        micFeedIn = ins
+        micFeeding = true
+        Thread({
+            try {
+                val bytes = ByteArray(micFrame * 2)
+                var eof = false
+                while (!eof && gen == micGen && micOn) {
+                    var n = 0
+                    while (n < bytes.size) {
+                        val r = ins.read(bytes, n, bytes.size - n)
+                        if (r < 0) { eof = true; break }
+                        n += r
+                    }
+                    if (n == 0) break
+                    if (n < bytes.size) java.util.Arrays.fill(bytes, n, bytes.size, 0)
+                    val fr = ShortArray(micFrame)
+                    java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(fr)
+                    while (gen == micGen && micOn && !micQueue.offer(fr, 100, TimeUnit.MILLISECONDS)) { }
+                }
+            } catch (_: Throwable) {
+            } finally {
+                try { ins.close() } catch (_: Throwable) { }
+                if (gen == micGen) micFeeding = false
+            }
+        }, "here-micread").start()
+        return ""
+    }
+
+    private fun micCancelInternal() {
+        micGen++
+        try { micFeedIn?.close() } catch (_: Throwable) { }
+        micFeedIn = null
+        micQueue.clear()
+        micFeeding = false
+    }
+
+    override fun micCancel() = micCancelInternal()
+
+    override fun micGain(file: Float, mic: Float) {
+        micFileGain = file.coerceIn(0f, 4f)
+        micRealGain = mic.coerceIn(0f, 4f)
+    }
+
+    override fun micStatus(): String {
+        var rec = -1
+        try {
+            val am = shellCtx().getSystemService(AudioManager::class.java)
+            rec = am.activeRecordingConfigurations.size
+        } catch (_: Throwable) { }
+        return "open=$micOn;feeding=$micFeeding;realmic=${micRec != null};recorders=$rec;note=$micNote"
+    }
+
+    @Synchronized
+    override fun micClose() {
+        micTeardown()
+    }
+
+    private fun micTeardown() {
+        micOn = false
+        micCancelInternal()
+        try { micThread?.join(500) } catch (_: Throwable) { }
+        micThread = null
+        try { micRec?.stop() } catch (_: Throwable) { }
+        try { micRec?.release() } catch (_: Throwable) { }
+        micRec = null
+        try { micTrack?.stop() } catch (_: Throwable) { }
+        try { micTrack?.release() } catch (_: Throwable) { }
+        micTrack = null
+        val pol = micPolicy
+        if (pol != null) {
+            try {
+                val am = shellCtx().getSystemService(AudioManager::class.java)
+                val policyCls = Class.forName("android.media.audiopolicy.AudioPolicy")
+                try {
+                    AudioManager::class.java.getMethod("unregisterAudioPolicy", policyCls).invoke(am, pol)
+                } catch (_: NoSuchMethodException) {
+                    AudioManager::class.java.getMethod("unregisterAudioPolicyAsync", policyCls).invoke(am, pol)
+                }
+            } catch (_: Throwable) { }
+        }
+        micPolicy = null
+        try { micLooper?.quitSafely() } catch (_: Throwable) { }
+        micLooper = null
+    }
+
     override fun lastError(): String = error
 
     override fun info(): String =
@@ -171,6 +430,7 @@ class RemoteService : IRemote.Stub() {
     }
 
     override fun destroy() {
+        micClose()
         stopMirror()
         System.exit(0)
     }

@@ -334,6 +334,9 @@ class MainActivity : Activity() {
                     pTile(Ic.SLIDERS, "معايرة اليد", "مركز العصي واختبار الأزرار", PandaUi.C_VIOLET) {
                         startActivity(Intent(this, CalibrationActivity::class.java))
                     }.view,
+                    pTile(Ic.RECORD, "المايك الافتراضي", "شغّل مقطعًا كأنه صوتك", PandaUi.C_PINK) {
+                        startActivity(Intent(this, VoiceActivity::class.java))
+                    }.view,
                     pTile(Ic.PULSE, "التشخيص", "افحص كل شيء", PandaUi.C_GREEN) {
                         startActivity(Intent(this, DiagnosticsActivity::class.java))
                     }.view,

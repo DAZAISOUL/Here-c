@@ -1,6 +1,7 @@
 package com.here.audiobridge;
 
 import android.view.Surface;
+import android.os.ParcelFileDescriptor;
 
 // تعمل الخدمة بصلاحيات shell عبر Shizuku.
 // ملاحظة: يجب إعطاء رقم لكل الدوال (شرط AIDL عند وجود رقم صريح).
@@ -26,4 +27,19 @@ interface IRemote {
 
     // ينفّذ أمر shell ويعيد ناتجه (للأوامر القصيرة مثل wm وam).
     String shell(String cmd) = 8;
+
+    // ---- المايك الافتراضي: يعترض تسجيل المايك في كل التطبيقات ويغذّيه بصوت يختاره المستخدم ----
+    // يعيد "" عند النجاح أو سبب الفشل. passthrough: إبقاء المايك الحقيقي ممزوجًا.
+    String micOpen(boolean passthrough) = 9;
+
+    // يبدأ تغذية الصوت من أنبوب: PCM 16 بت أحادي 48000 هرتز. يستمر حتى نهاية الأنبوب أو micCancel.
+    String micFeed(in ParcelFileDescriptor pcm) = 10;
+
+    void micCancel() = 11;
+
+    void micClose() = 12;
+
+    String micStatus() = 13;
+
+    void micGain(float file, float mic) = 14;
 }
