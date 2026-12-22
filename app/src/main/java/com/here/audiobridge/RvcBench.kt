@@ -10,10 +10,12 @@ import kotlin.random.Random
 /** يقيس سرعة نماذج الصوت الأنثوي على هذا الجهاز لمعرفة هل يمكن تشغيلها لحظيًا. */
 object RvcBench {
 
-    private fun opts(threads: Int, xnn: Boolean): OrtSession.SessionOptions = OrtSession.SessionOptions().apply {
+    // mode: 0 = CPU، 1 = XNNPACK، 2 = NNAPI (قد يستعمل معالج الرسوميات/NPU بدقة fp16)
+    private fun opts(threads: Int, mode: Int): OrtSession.SessionOptions = OrtSession.SessionOptions().apply {
         setIntraOpNumThreads(threads)
         setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-        if (xnn) addXnnpack(mapOf("intra_op_num_threads" to threads.toString()))
+        if (mode == 1) addXnnpack(mapOf("intra_op_num_threads" to threads.toString()))
+        if (mode == 2) addNnapi(java.util.EnumSet.of(ai.onnxruntime.providers.NNAPIFlags.USE_FP16))
     }
 
     private inline fun median(runs: Int, f: () -> Unit): Long {
@@ -26,12 +28,12 @@ object RvcBench {
     fun bench(ctx: android.content.Context, say: (String) -> Unit) {
         val env = OrtEnvironment.getEnvironment()
         val rnd = Random(1)
-        for ((label, threads, xnn) in listOf(Triple("CPU 4 خيوط", 4, false), Triple("CPU 6 خيوط", 6, false), Triple("XNNPACK 4 خيوط", 4, true))) {
+        for ((label, threads, mode) in listOf(Triple("CPU 3 خيوط", 3, 0), Triple("XNNPACK 4 خيوط", 4, 1), Triple("NNAPI (معالج رسوميات/NPU)", 4, 2))) {
             say("— $label —")
             try {
-                val cv = env.createSession(VoiceModels.file(ctx, "contentvec.onnx").path, opts(threads, xnn))
-                val ga = env.createSession(VoiceModels.file(ctx, "ga.onnx").path, opts(threads, xnn))
-                val gb = env.createSession(VoiceModels.file(ctx, "gb.onnx").path, opts(threads, xnn))
+                val cv = env.createSession(VoiceModels.file(ctx, "contentvec.onnx").path, opts(threads, mode))
+                val ga = env.createSession(VoiceModels.file(ctx, "ga.onnx").path, opts(threads, mode))
+                val gb = env.createSession(VoiceModels.file(ctx, if (mode == 2) "gb40.onnx" else "gb.onnx").path, opts(threads, mode))
                 val ds = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(0)), longArrayOf(1))
 
                 val n = 10000 // 0.6 ثانية عند 16 كيلوهرتز + هامش
@@ -58,7 +60,7 @@ object RvcBench {
                 say("المرحلة A (نافذة 1 ث): $aMs م.ث")
 
                 val bt = HashMap<Int, Long>()
-                for (tb in intArrayOf(25, 40, 60)) {
+                for (tb in (if (mode == 2) intArrayOf(40) else intArrayOf(25, 40, 60))) {
                     bt[tb] = median(3) {
                         OnnxTensor.createTensor(env, FloatBuffer.wrap(FloatArray(192 * tb) { rnd.nextFloat() - 0.5f }), longArrayOf(1, 192, tb.toLong())).use { z ->
                             OnnxTensor.createTensor(env, FloatBuffer.wrap(FloatArray(tb) { 200f }), longArrayOf(1, tb.toLong())).use { f0 ->

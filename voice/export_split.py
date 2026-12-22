@@ -38,4 +38,6 @@ with torch.no_grad():
     torch.onnx.export(B(net).eval(), b_args, "gb.onnx", opset_version=18, do_constant_folding=True,
                       dynamic_axes={"z": {2: "t"}, "pitchf": {1: "t"}},
                       input_names=["z", "pitchf", "ds"], output_names=["audio"])
+    torch.onnx.export(B(net).eval(), b_args, "gb40.onnx", opset_version=18, do_constant_folding=True,
+                      input_names=["z", "pitchf", "ds"], output_names=["audio"])  # شكل ثابت (40 إطارًا) لـ NNAPI
 print("split export ok")

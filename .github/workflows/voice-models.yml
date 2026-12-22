@@ -63,5 +63,5 @@ jobs:
         working-directory: voice
         run: |
           gh release delete voice-models --yes --cleanup-tag || true
-          gh release create voice-models g.onnx ga.onnx gb.onnx contentvec.onnx \
+          gh release create voice-models ga.onnx gb.onnx gb40.onnx contentvec.onnx \
             --title "Voice models" --notes "rvc-onnx: ${{ github.run_number }}" --target ${{ github.sha }}

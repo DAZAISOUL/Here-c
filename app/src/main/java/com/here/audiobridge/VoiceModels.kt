@@ -10,7 +10,7 @@ import java.net.URL
 /** نماذج الصوت الأنثوي (ONNX) المنشورة في إصدار voice-models؛ تُنزَّل مرة واحدة إلى مجلد التطبيق. */
 object VoiceModels {
     const val TAG = "voice-models"
-    val NAMES = listOf("ga.onnx", "gb.onnx", "contentvec.onnx")
+    val NAMES = listOf("ga.onnx", "gb.onnx", "gb40.onnx", "contentvec.onnx")
 
     fun dir(ctx: Context) = File(ctx.getExternalFilesDir(null) ?: ctx.filesDir, "rvc").apply { mkdirs() }
     fun file(ctx: Context, name: String) = File(dir(ctx), name)
