@@ -48,7 +48,7 @@ pitchf = np.full((1, T), 220.0, np.float32)
 mel = 1127 * np.log(1 + pitchf / 700); mn, mx = 1127 * np.log(1 + 50 / 700), 1127 * np.log(1 + 1100 / 700)
 pitch = np.clip(np.rint((mel - mn) * 254 / (mx - mn) + 1), 1, 255).astype(np.int64)
 feeds = {"phone": ph, "phone_lengths": np.array([T], np.int64), "pitch": pitch, "pitchf": pitchf,
-         "ds": np.array([0], np.int64), "rnd": np.random.rand(1, 192, T).astype(np.float32)}
+         "ds": np.array([0], np.int64)}
 for k in range(3):
     o = tryrun(f"generator T={T}", g, feeds)
 if o:

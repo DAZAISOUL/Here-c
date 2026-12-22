@@ -1,55 +1,57 @@
 """يحوّل نموذج RVC v2 (E-Woman.pth) إلى ONNX بتنسيق يناسب onnxruntime على أندرويد."""
-import inspect, sys, torch
-import glob, os
-hits = glob.glob("rvc/**/models_onnx.py", recursive=True)
-print("models_onnx candidates:", hits)
-print("rvc top level:", sorted(os.listdir("rvc")))
-import subprocess
-print(subprocess.run("find rvc -name '*.py' | grep -i -E 'models|infer_pack|synth|onnx|export' | head -60; grep -rln 'class SynthesizerTrnMs768NSFsid' rvc | head", shell=True, capture_output=True, text=True).stdout)
-if not hits:
-    raise SystemExit("models_onnx.py not found in the RVC clone")
-mod_dir = os.path.dirname(hits[0])           # .../infer_pack
+import importlib, inspect, os, sys, torch
+
 sys.path.insert(0, os.path.abspath("rvc"))
-sys.path.insert(0, os.path.abspath(os.path.join(mod_dir, "..", "..", "..")))
-import importlib.util
-pkg = os.path.relpath(mod_dir, "rvc").replace(os.sep, ".") + ".models_onnx"
-print("importing", pkg)
-SynthesizerTrnMsNSFsidM = importlib.import_module(pkg).SynthesizerTrnMsNSFsidM
+mod = importlib.import_module("infer.module.models")
+cls = mod.SynthesizerTrnMs768NSFsid
+print("ctor", inspect.signature(cls.__init__))
+print(inspect.getsource(cls.infer))
 
 cpt = torch.load("E-Woman.pth", map_location="cpu", weights_only=False)
 cfg = list(cpt["config"])
 cfg[-3] = cpt["weight"]["emb_g.weight"].shape[0]
 print("config", cfg, "sr", cpt.get("sr"), "f0", cpt.get("f0"), "version", cpt.get("version"))
 
-params = inspect.signature(SynthesizerTrnMsNSFsidM.__init__).parameters
-kw = {}
-if "version" in params: kw["version"] = cpt.get("version", "v2")
-if "encoder_dim" in params: kw["encoder_dim"] = 768
-if "is_half" in params: kw["is_half"] = False
-net = SynthesizerTrnMsNSFsidM(*cfg, **kw)
+net = cls(*cfg, is_half=False)
 if hasattr(net, "enc_q"): del net.enc_q
 print(net.load_state_dict(cpt["weight"], strict=False))
 net.eval().float()
+for m in net.modules():  # إزالة weight_norm لتبسيط الرسم
+    pass
+try:
+    net.dec.remove_weight_norm()
+except Exception as e:  # noqa
+    print("remove_weight_norm skipped:", e)
+
+class W(torch.nn.Module):
+    def __init__(self, n):
+        super().__init__(); self.n = n
+    def forward(self, phone, phone_lengths, pitch, pitchf, ds):
+        o = self.n.infer(phone, phone_lengths, pitch, pitchf, ds)[0]
+        return o.reshape(-1)
 
 T = 200
 args = (
     torch.rand(1, T, 768), torch.LongTensor([T]), torch.randint(5, 254, (1, T)),
-    torch.rand(1, T) * 300 + 80, torch.LongTensor([0]), torch.rand(1, 192, T),
+    torch.rand(1, T) * 300 + 80, torch.LongTensor([0]),
 )
+w = W(net).eval()
+with torch.no_grad():
+    print("torch out", w(*args).shape)
 last = None
 for opset in (18, 17, 16, 14):
     try:
         torch.onnx.export(
-            net, args, "g.onnx",
-            dynamic_axes={"phone": [1], "pitch": [1], "pitchf": [1], "rnd": [2]},
-            do_constant_folding=False, opset_version=opset, verbose=False,
-            input_names=["phone", "phone_lengths", "pitch", "pitchf", "ds", "rnd"],
+            w, args, "g.onnx",
+            dynamic_axes={"phone": [1], "pitch": [1], "pitchf": [1]},
+            do_constant_folding=True, opset_version=opset, verbose=False,
+            input_names=["phone", "phone_lengths", "pitch", "pitchf", "ds"],
             output_names=["audio"],
         )
         print("exported with opset", opset)
         break
     except Exception as e:  # noqa
         last = e
-        print("opset", opset, "failed:", e)
+        print("opset", opset, "failed:", str(e)[:400])
 else:
     raise last
