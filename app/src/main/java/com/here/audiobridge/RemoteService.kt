@@ -179,6 +179,7 @@ class RemoteService : IRemote.Stub() {
     @Volatile private var micFeeding = false
     @Volatile private var micGen = 0
     private var micFeedIn: java.io.InputStream? = null
+    private val micFx = VoiceFx()
     private val micQueue = java.util.concurrent.ArrayBlockingQueue<ShortArray>(60)
 
     @Synchronized
@@ -344,6 +345,7 @@ class RemoteService : IRemote.Stub() {
                     n += r
                 }
                 gotMic = n == micFrame
+                if (gotMic) micFx.process(mic)
             }
             val fg = micFileGain
             val mg = micRealGain
@@ -404,6 +406,8 @@ class RemoteService : IRemote.Stub() {
     }
 
     override fun micCancel() = micCancelInternal()
+
+    override fun micFx(mask: Int, semitones: Float) = micFx.set(mask, semitones)
 
     override fun micGain(file: Float, mic: Float) {
         micFileGain = file.coerceIn(0f, 4f)

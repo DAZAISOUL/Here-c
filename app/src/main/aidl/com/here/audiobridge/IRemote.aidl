@@ -42,4 +42,5 @@ interface IRemote {
     String micStatus() = 13;
 
     void micGain(float file, float mic) = 14;
+    void micFx(int mask, float semitones) = 15;
 }

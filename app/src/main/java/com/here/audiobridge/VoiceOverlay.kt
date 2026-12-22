@@ -194,6 +194,17 @@ object VoiceOverlay {
             MicBridge.fileGain = it / 100f; MicBridge.applyGain()
         })
 
+        MicBridge.loadFx(c)
+        val fxRow = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
+        MicBridge.fxPresets.forEachIndexed { i, p ->
+            fxRow.addView(PandaUi.chip(c, p.name, MicBridge.fxIndex == i) {
+                MicBridge.setFx(c, i, p.mask, p.semi); rebuild(bl)
+            })
+            fxRow.addView(View(c), LinearLayout.LayoutParams(dp(6), 1))
+        }
+        box.addView(PandaUi.text(c, "مغيّر الصوت", 12f, PandaUi.SUB).apply { setPadding(0, dp(6), 0, dp(4)) })
+        box.addView(android.widget.HorizontalScrollView(c).apply { isHorizontalScrollBarEnabled = false; addView(fxRow) })
+
         val tabs = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(6), 0, dp(6)) }
         tabs.addView(PandaUi.chip(c, "الأحدث على الجهاز", tab == 0) { tab = 0; rebuild(bl) })
         tabs.addView(View(c), LinearLayout.LayoutParams(dp(6), 1))

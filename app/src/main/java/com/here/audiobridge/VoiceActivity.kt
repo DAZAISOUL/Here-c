@@ -26,6 +26,7 @@ class VoiceActivity : Activity() {
     private lateinit var listBox: LinearLayout
     private lateinit var nowText: TextView
     private var busy = false
+    private lateinit var fxRow: LinearLayout
     private lateinit var recentBox: LinearLayout
     private var recent: List<MicBridge.Item> = emptyList()
 
@@ -88,6 +89,21 @@ class VoiceActivity : Activity() {
         lv.addView(PandaUi.switchRow(this, "تكرار المقطع", MicBridge.loop) { MicBridge.loop = it })
         root.addView(lv)
 
+        // ---- مغيّر الصوت ----
+        MicBridge.loadFx(this)
+        val fx = PandaUi.card(this)
+        fx.addView(PandaUi.text(this, "مغيّر الصوت المباشر", 15f, PandaUi.INK, true))
+        fx.addView(PandaUi.text(this,
+            "يغيّر صوتك أثناء الكلام ويُرسل متغيّرًا لأي تطبيق. يعمل على صوتك الحقيقي، فاترك «إبقاء صوتي الحقيقي» مفعّلًا وأعد تفعيل المايك إن غيّرته.",
+            11.5f, PandaUi.SUB).apply { setPadding(0, dp(4), 0, dp(8)) })
+        fxRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fx.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(fxRow) })
+        fx.addView(PandaUi.seekRow(this, "درجة الصوت (نغمات)", -12, 12, MicBridge.fxSemi.toInt(), { if (it > 0) "+$it" else "$it" }) {
+            MicBridge.setFx(this, -1, if (it == 0 && MicBridge.fxIndex == -1) 0 else 1, it.toFloat())
+        })
+        root.addView(fx)
+        renderFx()
+
         // ---- النافذة العائمة ----
         val ov = PandaUi.card(this)
         ov.addView(PandaUi.switchRow(this, "زر عائم للتحكم من أي تطبيق", MicBridge.overlayOn(this)) { setOverlay(it) })
@@ -136,6 +152,16 @@ class VoiceActivity : Activity() {
             requestPermissions(MediaScan.permissions(), 92)
         }
         loadRecent()
+    }
+
+    private fun renderFx() {
+        fxRow.removeAllViews()
+        MicBridge.fxPresets.forEachIndexed { i, p ->
+            fxRow.addView(PandaUi.chip(this, p.name, MicBridge.fxIndex == i) {
+                MicBridge.setFx(this, i, p.mask, p.semi); renderFx()
+            })
+            fxRow.addView(View(this), LinearLayout.LayoutParams(dp(6), 1))
+        }
     }
 
     private fun setOverlay(on: Boolean) {

@@ -60,6 +60,32 @@ object MicBridge {
         prefs(ctx).edit().putString("items", a.toString()).apply()
     }
 
+    // ---------- مغيّر الصوت ----------
+    class Fx(val name: String, val mask: Int, val semi: Float)
+    val fxPresets = listOf(
+        Fx("بدون", 0, 0f), Fx("عميق", 1, -5f), Fx("وحش", 1 or 4, -9f), Fx("أنثوي", 1, 4f),
+        Fx("طفل", 1, 7f), Fx("روبوت", 2, 0f), Fx("فضائي", 1 or 2, 5f), Fx("صدى", 4, 0f)
+    )
+    @Volatile var fxMask = 0
+    @Volatile var fxSemi = 0f
+    @Volatile var fxIndex = 0 // -1 = مخصّص
+
+    fun loadFx(ctx: Context) {
+        val p = prefs(ctx)
+        fxIndex = p.getInt("fx_i", 0); fxMask = p.getInt("fx_m", 0); fxSemi = p.getFloat("fx_s", 0f)
+    }
+
+    fun setFx(ctx: Context, index: Int, mask: Int, semi: Float) {
+        fxIndex = index; fxMask = mask; fxSemi = semi
+        prefs(ctx).edit().putInt("fx_i", index).putInt("fx_m", mask).putFloat("fx_s", semi).apply()
+        applyFx()
+        fire()
+    }
+
+    fun applyFx() {
+        try { RemoteClient.remote?.micFx(fxMask, fxSemi) } catch (_: Throwable) { }
+    }
+
     fun overlayOn(ctx: Context) = prefs(ctx).getBoolean("overlay", false)
     fun setOverlayOn(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("overlay", v).apply()
 
@@ -75,6 +101,7 @@ object MicBridge {
         if (e.isEmpty()) {
             enabled = true
             try { r.micGain(fileGain, micGain) } catch (_: Throwable) { }
+            loadFx(ctx); applyFx()
             ctx.startForegroundService(Intent(ctx, VoiceService::class.java).setAction(VoiceService.ACTION_START))
         }
         lastMsg = e
