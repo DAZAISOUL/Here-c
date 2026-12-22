@@ -14,6 +14,8 @@ class VoiceService : Service() {
 
     companion object {
         const val ACTION_START = "com.here.audiobridge.VOICE_START"
+        const val ACTION_OVERLAY = "com.here.audiobridge.VOICE_OVERLAY"
+        const val ACTION_REFRESH = "com.here.audiobridge.VOICE_REFRESH"
         const val ACTION_STOP = "com.here.audiobridge.VOICE_STOP"
         private const val CHANNEL = "voice"
         private const val ID = 71
@@ -23,6 +25,8 @@ class VoiceService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            MicBridge.setOverlayOn(this, false)
+            VoiceOverlay.hide()
             MicBridge.disable(this)
             stopSelf()
             return START_NOT_STICKY
@@ -37,13 +41,23 @@ class VoiceService : Service() {
         )
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("المايك الافتراضي مفعّل")
-            .setContentText("التطبيقات التي تسجّل الصوت تسمع المقاطع التي تشغّلها")
+            .setContentTitle(if (MicBridge.enabled) "المايك الافتراضي مفعّل" else "نافذة المايك الافتراضي")
+            .setContentText(
+                if (MicBridge.enabled) "التطبيقات التي تسجّل الصوت تسمع المقاطع التي تشغّلها"
+                else "اضغط الزر العائم لتفعيل المايك وتشغيل المقاطع"
+            )
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "إيقاف", stop).build())
             .build()
         startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        if (MicBridge.overlayOn(this) && android.provider.Settings.canDrawOverlays(this)) VoiceOverlay.show(this)
+        else VoiceOverlay.hide()
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        VoiceOverlay.hide()
+        super.onDestroy()
     }
 }

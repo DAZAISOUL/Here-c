@@ -26,6 +26,8 @@ class VoiceActivity : Activity() {
     private lateinit var listBox: LinearLayout
     private lateinit var nowText: TextView
     private var busy = false
+    private lateinit var recentBox: LinearLayout
+    private var recent: List<MicBridge.Item> = emptyList()
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -86,6 +88,21 @@ class VoiceActivity : Activity() {
         lv.addView(PandaUi.switchRow(this, "تكرار المقطع", MicBridge.loop) { MicBridge.loop = it })
         root.addView(lv)
 
+        // ---- النافذة العائمة ----
+        val ov = PandaUi.card(this)
+        ov.addView(PandaUi.switchRow(this, "زر عائم للتحكم من أي تطبيق", MicBridge.overlayOn(this)) { setOverlay(it) })
+        ov.addView(PandaUi.text(this,
+            "يظهر زر صغير قابل للسحب فوق التطبيقات؛ يفتح لوحة فيها تفعيل المايك وأحدث الملفات في الجهاز ومقاطعك.",
+            11.5f, PandaUi.SUB).apply { setPadding(0, dp(4), 0, 0) })
+        root.addView(ov)
+
+        // ---- أحدث ملفات الجهاز ----
+        root.addView(PandaUi.text(this, "الأحدث على الجهاز", 15f, PandaUi.INK, true).apply { setPadding(dp(4), dp(18), 0, dp(2)) })
+        val rc = PandaUi.card(this)
+        recentBox = PandaUi.column(this)
+        rc.addView(recentBox)
+        root.addView(rc)
+
         // ---- المقاطع ----
         root.addView(PandaUi.text(this, "مقاطعي", 15f, PandaUi.INK, true).apply { setPadding(dp(4), dp(18), 0, dp(2)) })
         val cl = PandaUi.card(this)
@@ -115,6 +132,60 @@ class VoiceActivity : Activity() {
         MicBridge.onState = { runOnUiThread { refresh() } }
         Thread { RemoteClient.await(this, 3000) }.start()
         refresh()
+        if (intent?.getBooleanExtra("ask_media", false) == true && !MediaScan.granted(this)) {
+            requestPermissions(MediaScan.permissions(), 92)
+        }
+        loadRecent()
+    }
+
+    private fun setOverlay(on: Boolean) {
+        if (on && !android.provider.Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "اسمح بالعرض فوق التطبيقات ثم ارجع", Toast.LENGTH_LONG).show()
+            startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:$packageName")))
+            MicBridge.setOverlayOn(this, true) // يُفعَّل فعليًا عند الرجوع إن مُنح الإذن
+            return
+        }
+        MicBridge.setOverlayOn(this, on)
+        syncService()
+    }
+
+    private fun syncService() {
+        val on = MicBridge.overlayOn(this) && android.provider.Settings.canDrawOverlays(this)
+        if (on) startForegroundService(Intent(this, VoiceService::class.java).setAction(VoiceService.ACTION_OVERLAY))
+        else if (!MicBridge.enabled) stopService(Intent(this, VoiceService::class.java))
+        else startForegroundService(Intent(this, VoiceService::class.java).setAction(VoiceService.ACTION_REFRESH))
+    }
+
+    private fun loadRecent() {
+        if (!MediaScan.granted(this)) { renderRecent(); return }
+        Thread {
+            val r = MediaScan.recent(applicationContext, 15)
+            runOnUiThread { recent = r; renderRecent() }
+        }.start()
+    }
+
+    private fun renderRecent() {
+        recentBox.removeAllViews()
+        if (!MediaScan.granted(this)) {
+            recentBox.addView(PandaUi.text(this, "اسمح بالوصول للصوت والفيديو لعرض أحدث الملفات هنا وفي الزر العائم.", 12.5f, PandaUi.SUB))
+            recentBox.addView(PandaUi.actionButton(this, "السماح بالوصول", Ic.CHECK, false) {
+                requestPermissions(MediaScan.permissions(), 92)
+            })
+            return
+        }
+        if (recent.isEmpty()) {
+            recentBox.addView(PandaUi.text(this, "لا توجد ملفات صوت أو فيديو حديثة.", 12.5f, PandaUi.SUB))
+            return
+        }
+        for (it in recent) recentBox.addView(VoiceRows.row(this, it) {
+            VoiceRows.toggle(this, it) { e -> runOnUiThread { Toast.makeText(this, e, Toast.LENGTH_LONG).show() } }
+        })
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 92) loadRecent()
     }
 
     override fun onResume() {
@@ -122,6 +193,8 @@ class VoiceActivity : Activity() {
         MicBridge.onState = { runOnUiThread { refresh() } }
         handler.post(poll)
         refresh()
+        if (MicBridge.overlayOn(this) && android.provider.Settings.canDrawOverlays(this)) syncService()
+        if (::recentBox.isInitialized) loadRecent()
     }
 
     override fun onPause() {
@@ -169,6 +242,7 @@ class VoiceActivity : Activity() {
             MicBridge.paused -> "متوقف مؤقتًا: $p"
             else -> "يُشغَّل الآن: $p"
         }
+        if (::recentBox.isInitialized) renderRecent()
         listBox.removeAllViews()
         val items = MicBridge.items(this)
         if (items.isEmpty()) {

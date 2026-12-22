@@ -19,7 +19,7 @@ import java.nio.ByteOrder
  */
 object MicBridge {
 
-    class Item(val name: String, val uri: String)
+    class Item(val name: String, val uri: String, val video: Boolean = false)
 
     private const val RATE = 48000
 
@@ -31,6 +31,9 @@ object MicBridge {
     @Volatile var micGain = 1f
     @Volatile var lastMsg = ""
     var onState: (() -> Unit)? = null
+    @Volatile var overlayState: (() -> Unit)? = null
+
+    private fun fire() { onState?.invoke(); overlayState?.invoke() }
 
     @Volatile private var gen = 0
     private var out: OutputStream? = null
@@ -57,6 +60,9 @@ object MicBridge {
         prefs(ctx).edit().putString("items", a.toString()).apply()
     }
 
+    fun overlayOn(ctx: Context) = prefs(ctx).getBoolean("overlay", false)
+    fun setOverlayOn(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("overlay", v).apply()
+
     fun passthrough(ctx: Context) = prefs(ctx).getBoolean("pass", true)
     fun setPassthrough(ctx: Context, v: Boolean) = prefs(ctx).edit().putBoolean("pass", v).apply()
 
@@ -72,7 +78,7 @@ object MicBridge {
             ctx.startForegroundService(Intent(ctx, VoiceService::class.java).setAction(VoiceService.ACTION_START))
         }
         lastMsg = e
-        onState?.invoke()
+        fire()
         return e
     }
 
@@ -80,8 +86,13 @@ object MicBridge {
         stopPlay()
         try { RemoteClient.remote?.micClose() } catch (_: Throwable) { }
         enabled = false
-        try { ctx.stopService(Intent(ctx, VoiceService::class.java)) } catch (_: Throwable) { }
-        onState?.invoke()
+        try {
+            if (overlayOn(ctx)) {
+                // النافذة العائمة ما زالت مطلوبة: أبقِ الخدمة وحدّث الإشعار فقط
+                ctx.startForegroundService(Intent(ctx, VoiceService::class.java).setAction(VoiceService.ACTION_REFRESH))
+            } else ctx.stopService(Intent(ctx, VoiceService::class.java))
+        } catch (_: Throwable) { }
+        fire()
     }
 
     fun status(): String = try { RemoteClient.remote?.micStatus() ?: "" } catch (_: Throwable) { "" }
@@ -99,7 +110,7 @@ object MicBridge {
         try { RemoteClient.remote?.micCancel() } catch (_: Throwable) { }
         playing = null
         paused = false
-        onState?.invoke()
+        fire()
     }
 
     /** من أي خيط. يعيد "" أو سبب الفشل. */
@@ -135,10 +146,10 @@ object MicBridge {
                 try { os.close() } catch (_: Throwable) { }
                 playing = null
                 if (msg.isNotEmpty()) lastMsg = msg
-                onState?.invoke()
+                fire()
             }
         }, "here-decode").start()
-        onState?.invoke()
+        fire()
         return ""
     }
 
