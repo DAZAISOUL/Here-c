@@ -1,0 +1,63 @@
+name: Voice models (RVC to ONNX)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "voice/**"
+      - ".github/workflows/voice-models.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Install tools
+        run: |
+          pip install torch==2.3.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install "numpy<2" onnx onnxruntime scipy
+
+      - name: Join model parts
+        working-directory: voice
+        run: |
+          cat E-Woman.pth.part1 E-Woman.pth.part2 > E-Woman.pth
+          ls -l E-Woman.pth
+
+      - name: Get RVC source
+        working-directory: voice
+        run: git clone --depth 1 https://github.com/RVC-Project/Retrieval-based-Voice-Conversion-WebUI rvc
+
+      - name: Export generator to ONNX
+        working-directory: voice
+        run: python export_rvc.py
+
+      - name: Download helper models (ContentVec int8, RMVPE int8)
+        working-directory: voice
+        run: |
+          B=https://huggingface.co/TigreGotico/voiceclonnx-rvc/resolve/main
+          curl -fL --retry 3 -o contentvec_q8.onnx $B/contentvec_768l12_q8.onnx
+          curl -fL --retry 3 -o rmvpe_q8.onnx $B/rmvpe_q8.onnx
+          ls -l *.onnx
+
+      - name: Inspect and benchmark
+        working-directory: voice
+        continue-on-error: true
+        run: python inspect_models.py
+
+      - name: Publish models release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        working-directory: voice
+        run: |
+          gh release delete voice-models --yes --cleanup-tag || true
+          gh release create voice-models g.onnx contentvec_q8.onnx rmvpe_q8.onnx \
+            --title "Voice models" --notes "rvc-onnx: ${{ github.run_number }}" --target ${{ github.sha }}
