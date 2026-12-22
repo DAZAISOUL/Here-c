@@ -491,6 +491,9 @@ class RemoteService : IRemote.Stub() {
         override fun getOpPackageName(): String = "com.android.shell"
 
         override fun getApplicationContext(): Context = this
+
+        override fun getAttributionSource(): android.content.AttributionSource =
+            android.content.AttributionSource.Builder(2000).setPackageName("com.android.shell").build()
     }
 
     private fun shellCtx(): Context {
@@ -505,7 +508,30 @@ class RemoteService : IRemote.Stub() {
             atc.getDeclaredField("mSystemThread").apply { isAccessible = true }.setBoolean(at, true)
         }
         val sys = atc.getDeclaredMethod("getSystemContext").invoke(at) as Context
-        return ShellContext(sys).also { shellContext = it }
+        val sc = ShellContext(sys)
+        // خدمة الصوت تتحقق من (uid, package) لمن ينشئ AudioTrack؛ بلا تطبيق مرتبط يكون الاسم فارغًا
+        // فيُرفض بـ EX_SECURITY. نملأ بيانات تطبيق وهمي باسم com.android.shell كما يفعل scrcpy.
+        try {
+            val f = atc.getDeclaredField("mBoundApplication").apply { isAccessible = true }
+            if (f.get(at) == null) {
+                val bd = Class.forName("android.app.ActivityThread\$AppBindData")
+                val c = bd.getDeclaredConstructor().apply { isAccessible = true }
+                val data = c.newInstance()
+                val ai = android.content.pm.ApplicationInfo().apply { packageName = "com.android.shell" }
+                bd.getDeclaredField("appInfo").apply { isAccessible = true }.set(data, ai)
+                f.set(at, data)
+            }
+            val fi = atc.getDeclaredField("mInitialApplication").apply { isAccessible = true }
+            if (fi.get(at) == null) {
+                val app = android.app.Application()
+                ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+                    .apply { isAccessible = true }.invoke(app, sc)
+                fi.set(at, app)
+            }
+        } catch (e: Throwable) {
+            micNote += "تعذّر تجهيز هوية shell: ${root(e)}. "
+        }
+        return sc.also { shellContext = it }
     }
 
     private fun createMirror(displayId: Int, surface: Surface, w: Int, h: Int): VirtualDisplay {
