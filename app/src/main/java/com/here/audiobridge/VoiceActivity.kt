@@ -27,6 +27,8 @@ class VoiceActivity : Activity() {
     private lateinit var nowText: TextView
     private var busy = false
     private lateinit var fxRow: LinearLayout
+    private lateinit var rvcOut: TextView
+    private val rvcLog = StringBuilder()
     private lateinit var recentBox: LinearLayout
     private var recent: List<MicBridge.Item> = emptyList()
 
@@ -104,6 +106,18 @@ class VoiceActivity : Activity() {
         root.addView(fx)
         renderFx()
 
+        // ---- الصوت الأنثوي الحقيقي (تجريبي) ----
+        val rv = PandaUi.card(this)
+        rv.addView(PandaUi.text(this, "الصوت الأنثوي الحقيقي (تجريبي)", 15f, PandaUi.INK, true))
+        rv.addView(PandaUi.text(this,
+            "نموذج RVC حقيقي يعمل على الهاتف. الخطوة الأولى: نزّل النماذج (حوالي 540 ميغابايت، مرة واحدة)، ثم اختبر سرعة جهازك لنعرف هل يصلح للّحظي.",
+            11.5f, PandaUi.SUB).apply { setPadding(0, dp(4), 0, dp(8)) })
+        rvcOut = PandaUi.text(this, "", 11.5f, PandaUi.ORANGE_DARK).apply { setPadding(0, 0, 0, dp(6)) }
+        rv.addView(PandaUi.actionButton(this, "تنزيل نماذج الصوت الأنثوي", Ic.SYNC, false) { rvcDownload() })
+        rv.addView(PandaUi.actionButton(this, "اختبار سرعة جهازي", Ic.BOLT, false) { rvcBench() })
+        rv.addView(rvcOut)
+        root.addView(rv)
+
         // ---- النافذة العائمة ----
         val ov = PandaUi.card(this)
         ov.addView(PandaUi.switchRow(this, "زر عائم للتحكم من أي تطبيق", MicBridge.overlayOn(this)) { setOverlay(it) })
@@ -152,6 +166,44 @@ class VoiceActivity : Activity() {
             requestPermissions(MediaScan.permissions(), 92)
         }
         loadRecent()
+    }
+
+    private fun rvcSay(m: String, replaceLast: Boolean = false) {
+        runOnUiThread {
+            if (replaceLast && rvcLog.isNotEmpty()) {
+                val i = rvcLog.lastIndexOf("\n", rvcLog.length - 2)
+                rvcLog.setLength(if (i < 0) 0 else i + 1)
+            }
+            rvcLog.append(m).append("\n")
+            rvcOut.text = rvcLog.toString().trim()
+        }
+    }
+
+    private fun rvcDownload() {
+        if (VoiceModels.ready(this)) { rvcSay("النماذج منزّلة بالفعل."); return }
+        rvcSay("يبدأ التنزيل…")
+        Thread {
+            try {
+                var lastName = ""
+                VoiceModels.download(applicationContext) { name, done, total ->
+                    val pct = if (total > 0) (done * 100 / total).toInt() else 0
+                    rvcSay("$name: $pct% (${done / 1_000_000} من ${total / 1_000_000} م.ب)", replaceLast = name == lastName)
+                    lastName = name
+                }
+                rvcSay("اكتمل التنزيل ✓")
+            } catch (t: Throwable) {
+                rvcSay("فشل: ${t.message ?: t.javaClass.simpleName}")
+            }
+        }.start()
+    }
+
+    private fun rvcBench() {
+        if (!VoiceModels.ready(this)) { rvcSay("نزّل النماذج أولًا."); return }
+        rvcSay("جارٍ الاختبار (قد يستغرق دقيقة)…")
+        Thread {
+            RvcBench.bench(applicationContext) { rvcSay(it) }
+            rvcSay("انتهى الاختبار. أرسل لي لقطة لهذه النتائج.")
+        }.start()
     }
 
     private fun renderFx() {
