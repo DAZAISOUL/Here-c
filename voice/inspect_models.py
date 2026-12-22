@@ -42,3 +42,19 @@ if o:
     a = o[0].reshape(-1)
     print("audio samples", a.size, "finite", bool(np.isfinite(a).all()), "peak", float(np.abs(a).max()),
           "audio sec", a.size / 32000)
+
+# ---- النموذج المقسوم A/B ----
+print("---- split ----")
+ga = load("ga.onnx"); gb = load("gb.onnx")
+show("A", ga); show("B", gb)
+feedsA = {"phone": ph, "phone_lengths": np.array([100], np.int64), "pitch": pitch, "ds": np.array([0], np.int64)}
+for _ in range(3): oa = tryrun("A T=100", ga, feedsA)
+z = oa[0] if oa else np.random.rand(1, 192, 100).astype(np.float32)
+for Tb in (25, 40, 60):
+    for _ in range(2):
+        ob = tryrun(f"B Tb={Tb}", gb, {"z": z[:, :, :Tb], "pitchf": pitchf[:, :Tb], "ds": np.array([0], np.int64)})
+    if ob: print("   B audio", ob[0].shape, "expected", Tb * 320, "finite", bool(np.isfinite(ob[0]).all()))
+for sec in (0.5, 0.6, 0.8):
+    n = int(16000 * sec) + 400
+    w2 = np.zeros(n, np.float32) + 0.01 * np.random.randn(n).astype(np.float32)
+    for _ in range(2): tryrun(f"contentvec {sec}s", cv, {"input_values": w2.reshape(1, -1), "attention_mask": np.ones((1, n), np.int64)})

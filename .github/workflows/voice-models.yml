@@ -40,6 +40,10 @@ jobs:
         working-directory: voice
         run: python export_rvc.py
 
+      - name: Export split generator (A/B)
+        working-directory: voice
+        run: python export_split.py
+
       - name: Download ContentVec and quantize (MatMul only, no ConvInteger)
         working-directory: voice
         run: |
@@ -59,5 +63,5 @@ jobs:
         working-directory: voice
         run: |
           gh release delete voice-models --yes --cleanup-tag || true
-          gh release create voice-models g.onnx contentvec.onnx \
+          gh release create voice-models g.onnx ga.onnx gb.onnx contentvec.onnx \
             --title "Voice models" --notes "rvc-onnx: ${{ github.run_number }}" --target ${{ github.sha }}
