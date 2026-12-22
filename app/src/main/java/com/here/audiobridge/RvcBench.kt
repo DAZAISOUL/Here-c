@@ -31,8 +31,9 @@ object RvcBench {
         for ((label, threads, mode) in listOf(Triple("CPU 3 خيوط", 3, 0), Triple("XNNPACK 4 خيوط", 4, 1), Triple("NNAPI (معالج رسوميات/NPU)", 4, 2))) {
             say("— $label —")
             try {
-                val cv = env.createSession(VoiceModels.file(ctx, "contentvec.onnx").path, opts(threads, mode))
-                val ga = env.createSession(VoiceModels.file(ctx, "ga.onnx").path, opts(threads, mode))
+                val cpuMode = if (mode == 2) 0 else mode // NNAPI للمُولّد B فقط؛ ContentVec لا يدعمه
+                val cv = env.createSession(VoiceModels.file(ctx, "contentvec.onnx").path, opts(threads, cpuMode))
+                val ga = env.createSession(VoiceModels.file(ctx, "ga.onnx").path, opts(threads, cpuMode))
                 val gb = env.createSession(VoiceModels.file(ctx, if (mode == 2) "gb40.onnx" else "gb.onnx").path, opts(threads, mode))
                 val ds = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(0)), longArrayOf(1))
 
