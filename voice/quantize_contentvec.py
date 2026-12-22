@@ -16,9 +16,10 @@ print("input", inp.name, inp.shape, inp.type)
 rng = np.random.default_rng(0)
 t = np.arange(32000) / 16000
 wav = (0.2 * np.sin(2 * np.pi * 180 * t) + 0.1 * np.sin(2 * np.pi * 540 * t) + 0.02 * rng.standard_normal(t.size)).astype(np.float32)
-shape = [1, 1, wav.size] if len(inp.shape) == 3 else [1, wav.size]
-fa = a.run(None, {inp.name: wav.reshape(shape)})[0]
-fb = b.run(None, {inp.name: wav.reshape(shape)})[0]
+print("inputs", [(i.name, i.shape, i.type) for i in a.get_inputs()], "outputs", [(o.name, o.shape) for o in a.get_outputs()])
+feeds = {inp.name: wav.reshape(1, -1), "attention_mask": np.ones((1, wav.size), np.int64)}
+fa = a.run(None, feeds)[0]
+fb = b.run(None, feeds)[0]
 cos = float((fa * fb).sum() / (np.linalg.norm(fa) * np.linalg.norm(fb)))
 print("feature shape", fa.shape, "cosine fp32 vs int8", cos)
 os.replace("contentvec_q.onnx" if cos > 0.98 else "contentvec_fp32.onnx", "contentvec.onnx")

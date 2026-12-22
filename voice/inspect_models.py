@@ -23,13 +23,9 @@ def tryrun(name, s, feeds):
     except Exception as e:
         print(f"{name}: FAIL", str(e)[:300]); return None
 
-inp = cv.get_inputs()[0]
-out = None
-for shape in ([1, 1, len(wav)], [1, len(wav)]):
-    if len(inp.shape) == len(shape):
-        out = tryrun(f"contentvec {shape}", cv, {inp.name: wav.reshape(shape)})
-        if out: break
-feats = out[0] if out else np.random.rand(1, 100, 768).astype(np.float32)
+feeds = {"input_values": wav.reshape(1, -1), "attention_mask": np.ones((1, wav.size), np.int64)}
+for _ in range(2): out = tryrun("contentvec 1s", cv, feeds)
+feats = out[0] if out else np.random.rand(1, 50, 768).astype(np.float32)
 print("feats", feats.shape)
 
 T = feats.shape[1] * 2
