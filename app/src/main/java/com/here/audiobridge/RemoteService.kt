@@ -62,6 +62,13 @@ class RemoteService : IRemote.Stub() {
             .joinToString(" | ") { it.substringAfter(": ").take(160) }.ifEmpty { "(فارغ)" }
     } catch (e: Throwable) { "تعذّر: ${e.message}" }
 
+    private fun attrInfo(): String = try {
+        val a = android.content.AttributionSource::class.java.getMethod("myAttributionSource").invoke(null)
+        val atc = Class.forName("android.app.ActivityThread")
+        val op = atc.getMethod("currentOpPackageName").invoke(null)
+        "$a op=$op"
+    } catch (e: Throwable) { "؟${root(e)}" }
+
     private fun root(t: Throwable): String {
         var c: Throwable = t
         while (true) {
@@ -184,6 +191,7 @@ class RemoteService : IRemote.Stub() {
 
     private fun micOpenInner(passthrough: Boolean): String {
         if (micOn) return ""
+        try { Runtime.getRuntime().exec(arrayOf("logcat", "-c")).waitFor() } catch (_: Throwable) {}
         micNote = ""
         return try {
             val ctx = shellCtx()
@@ -243,7 +251,7 @@ class RemoteService : IRemote.Stub() {
                         AudioManager.AUDIO_SESSION_ID_GENERATE
                     )
                     if (track.state != AudioTrack.STATE_INITIALIZED) {
-                        throw IllegalStateException("AudioTrack لم يهيَّأ ($why) uid=${android.os.Process.myUid()} log: ${audioLog()}")
+                        throw IllegalStateException("AudioTrack لم يهيَّأ ($why) b=${BuildConfig.BUILD_NUMBER} attr=${attrInfo()} log: ${audioLog()}")
                     }
                 } catch (e: Throwable) {
                     throw IllegalStateException("إنشاء مصدر الصوت فشل ($why): ${root(e)}")
