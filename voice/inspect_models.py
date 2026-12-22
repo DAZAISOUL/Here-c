@@ -10,12 +10,11 @@ def show(name, s):
     for i in s.get_inputs(): print("  in ", i.name, i.shape, i.type)
     for o in s.get_outputs(): print("  out", o.name, o.shape, o.type)
 
-cv = load("contentvec_q8.onnx"); show("contentvec", cv)
-rm = load("rmvpe_q8.onnx"); show("rmvpe", rm)
+cv = load("contentvec.onnx"); show("contentvec", cv)
 g = load("g.onnx"); show("generator", g)
 
 sr = 16000
-wav = (np.sin(2 * np.pi * 220 * np.arange(sr * 2) / sr) * 0.3).astype(np.float32)
+wav = (np.sin(2 * np.pi * 220 * np.arange(sr * 1) / sr) * 0.3).astype(np.float32)  # ثانية واحدة
 
 def tryrun(name, s, feeds):
     try:
@@ -32,15 +31,6 @@ for shape in ([1, 1, len(wav)], [1, len(wav)]):
         if out: break
 feats = out[0] if out else np.random.rand(1, 100, 768).astype(np.float32)
 print("feats", feats.shape)
-
-# rmvpe: إما موجة أو مل-سبكترو
-ri = rm.get_inputs()
-for desc, arr in (("mel 128", np.random.rand(1, 128, 200).astype(np.float32)),
-                  ("wave", wav.reshape(1, -1))):
-    feeds = {ri[0].name: arr}
-    if len(ri) > 1:
-        feeds[ri[1].name] = np.array([0.03], dtype=np.float32)
-    if tryrun(f"rmvpe {desc}", rm, feeds): break
 
 T = feats.shape[1] * 2
 ph = np.repeat(feats, 2, axis=1)[:, :T].astype(np.float32)
