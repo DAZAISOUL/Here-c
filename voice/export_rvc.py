@@ -4,6 +4,8 @@ import glob, os
 hits = glob.glob("rvc/**/models_onnx.py", recursive=True)
 print("models_onnx candidates:", hits)
 print("rvc top level:", sorted(os.listdir("rvc")))
+import subprocess
+print(subprocess.run("find rvc -name '*.py' | grep -i -E 'models|infer_pack|synth|onnx|export' | head -60; grep -rln 'class SynthesizerTrnMs768NSFsid' rvc | head", shell=True, capture_output=True, text=True).stdout)
 if not hits:
     raise SystemExit("models_onnx.py not found in the RVC clone")
 mod_dir = os.path.dirname(hits[0])           # .../infer_pack
