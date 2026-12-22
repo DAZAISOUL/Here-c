@@ -14,7 +14,7 @@ cv = load("contentvec.onnx"); show("contentvec", cv)
 g = load("g.onnx"); show("generator", g)
 
 sr = 16000
-wav = (np.sin(2 * np.pi * 220 * np.arange(sr * 1) / sr) * 0.3).astype(np.float32)  # ثانية واحدة
+wav = (np.sin(2 * np.pi * 220 * np.arange(16400) / sr) * 0.3).astype(np.float32)  # ثانية واحدة
 
 def tryrun(name, s, feeds):
     try:
@@ -28,8 +28,9 @@ for _ in range(2): out = tryrun("contentvec 1s", cv, feeds)
 feats = out[0] if out else np.random.rand(1, 50, 768).astype(np.float32)
 print("feats", feats.shape)
 
-T = feats.shape[1] * 2
+T = 100
 ph = np.repeat(feats, 2, axis=1)[:, :T].astype(np.float32)
+print('phone', ph.shape)
 pitchf = np.full((1, T), 220.0, np.float32)
 mel = 1127 * np.log(1 + pitchf / 700); mn, mx = 1127 * np.log(1 + 50 / 700), 1127 * np.log(1 + 1100 / 700)
 pitch = np.clip(np.rint((mel - mn) * 254 / (mx - mn) + 1), 1, 255).astype(np.int64)

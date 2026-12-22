@@ -30,7 +30,7 @@ class W(torch.nn.Module):
         o = self.n.infer(phone, phone_lengths, pitch, pitchf, ds)[0]
         return o.reshape(-1)
 
-T = 200
+T = 100  # الرسم يثبّت الطول أثناء التتبّع، فنصدّره بنافذة ثابتة 1 ثانية (100 إطار)
 args = (
     torch.rand(1, T, 768), torch.LongTensor([T]), torch.randint(5, 254, (1, T)),
     torch.rand(1, T) * 300 + 80, torch.LongTensor([0]),
@@ -43,7 +43,6 @@ for opset in (18, 17, 16, 14):
     try:
         torch.onnx.export(
             w, args, "g.onnx",
-            dynamic_axes={"phone": [1], "pitch": [1], "pitchf": [1]},
             do_constant_folding=True, opset_version=opset, verbose=False,
             input_names=["phone", "phone_lengths", "pitch", "pitchf", "ds"],
             output_names=["audio"],
