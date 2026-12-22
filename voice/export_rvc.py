@@ -1,7 +1,18 @@
 """يحوّل نموذج RVC v2 (E-Woman.pth) إلى ONNX بتنسيق يناسب onnxruntime على أندرويد."""
 import inspect, sys, torch
-sys.path.insert(0, "rvc")
-from infer.lib.infer_pack.models_onnx import SynthesizerTrnMsNSFsidM
+import glob, os
+hits = glob.glob("rvc/**/models_onnx.py", recursive=True)
+print("models_onnx candidates:", hits)
+print("rvc top level:", sorted(os.listdir("rvc")))
+if not hits:
+    raise SystemExit("models_onnx.py not found in the RVC clone")
+mod_dir = os.path.dirname(hits[0])           # .../infer_pack
+sys.path.insert(0, os.path.abspath("rvc"))
+sys.path.insert(0, os.path.abspath(os.path.join(mod_dir, "..", "..", "..")))
+import importlib.util
+pkg = os.path.relpath(mod_dir, "rvc").replace(os.sep, ".") + ".models_onnx"
+print("importing", pkg)
+SynthesizerTrnMsNSFsidM = importlib.import_module(pkg).SynthesizerTrnMsNSFsidM
 
 cpt = torch.load("E-Woman.pth", map_location="cpu", weights_only=False)
 cfg = list(cpt["config"])
