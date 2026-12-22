@@ -521,21 +521,21 @@ class RemoteService : IRemote.Stub() {
         // فيُرفض بـ EX_SECURITY. نملأ بيانات تطبيق وهمي باسم com.android.shell كما يفعل scrcpy.
         try {
             val f = atc.getDeclaredField("mBoundApplication").apply { isAccessible = true }
-            if (f.get(at) == null) {
-                val bd = Class.forName("android.app.ActivityThread\$AppBindData")
-                val c = bd.getDeclaredConstructor().apply { isAccessible = true }
-                val data = c.newInstance()
-                val ai = android.content.pm.ApplicationInfo().apply { packageName = "com.android.shell" }
-                bd.getDeclaredField("appInfo").apply { isAccessible = true }.set(data, ai)
-                f.set(at, data)
-            }
+            val bd = Class.forName("android.app.ActivityThread\$AppBindData")
+            val cur = f.get(at)
+            val afield = bd.getDeclaredField("appInfo").apply { isAccessible = true }
+            val data = cur ?: bd.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+            // Shizuku يربط الخدمة باسم حزمة تطبيقنا مع uid=2000 فيرفضها AudioFlinger؛ نفرض اسم shell دائمًا.
+            val old = afield.get(data) as? android.content.pm.ApplicationInfo
+            val ai = if (old != null) android.content.pm.ApplicationInfo(old) else android.content.pm.ApplicationInfo()
+            ai.packageName = "com.android.shell"
+            afield.set(data, ai)
+            if (cur == null) f.set(at, data)
             val fi = atc.getDeclaredField("mInitialApplication").apply { isAccessible = true }
-            if (fi.get(at) == null) {
-                val app = android.app.Application()
-                ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
-                    .apply { isAccessible = true }.invoke(app, sc)
-                fi.set(at, app)
-            }
+            val app = android.app.Application()
+            ContextWrapper::class.java.getDeclaredMethod("attachBaseContext", Context::class.java)
+                .apply { isAccessible = true }.invoke(app, sc)
+            fi.set(at, app)
         } catch (e: Throwable) {
             micNote += "تعذّر تجهيز هوية shell: ${root(e)}. "
         }
