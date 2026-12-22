@@ -52,6 +52,16 @@ class RemoteService : IRemote.Stub() {
     private val worker = HandlerThread("here-mirror").also { it.start() }
     private val workerHandler = Handler(worker.looper)
 
+    // آخر أسطر سجل النظام المتعلقة بالصوت، لتشخيص رفض إنشاء المصدر.
+    private fun audioLog(): String = try {
+        val p = Runtime.getRuntime().exec(arrayOf("logcat", "-d", "-t", "400", "-s",
+            "AudioTrack:E", "AudioFlinger:E", "AudioPolicyIntefaceImpl:E", "AudioPolicyManager:E", "AudioPolicyService:E", "AudioPolicy:E", "AudioSystem:E"))
+        val out = p.inputStream.bufferedReader().readText()
+        p.waitFor()
+        out.lines().filter { it.isNotBlank() && !it.startsWith("---") }.takeLast(6)
+            .joinToString(" | ") { it.substringAfter(": ").take(160) }.ifEmpty { "(فارغ)" }
+    } catch (e: Throwable) { "تعذّر: ${e.message}" }
+
     private fun root(t: Throwable): String {
         var c: Throwable = t
         while (true) {
@@ -208,6 +218,10 @@ class RemoteService : IRemote.Stub() {
             var track = try {
                 policyCls.getMethod("createAudioTrackSource", mixCls).invoke(policy, mix) as AudioTrack?
             } catch (e: Throwable) { null }
+            if (track != null && track.state != AudioTrack.STATE_INITIALIZED) {
+                try { track.release() } catch (_: Throwable) {}
+                track = null
+            }
             if (track == null) {
                 // الدالة الجاهزة رفضت (غالبًا فحص الصلاحية داخل AudioPolicy)، فننشئ المصدر يدويًا كما تفعل هي.
                 val why = try {
@@ -229,7 +243,7 @@ class RemoteService : IRemote.Stub() {
                         AudioManager.AUDIO_SESSION_ID_GENERATE
                     )
                     if (track.state != AudioTrack.STATE_INITIALIZED) {
-                        throw IllegalStateException("AudioTrack لم يهيَّأ ($why)")
+                        throw IllegalStateException("AudioTrack لم يهيَّأ ($why) uid=${android.os.Process.myUid()} log: ${audioLog()}")
                     }
                 } catch (e: Throwable) {
                     throw IllegalStateException("إنشاء مصدر الصوت فشل ($why): ${root(e)}")
