@@ -166,6 +166,13 @@ class RemoteService : IRemote.Stub() {
 
     @Synchronized
     override fun micOpen(passthrough: Boolean): String {
+        // AudioPolicy.policyReadyToUse يفحص checkCallingOrSelfPermission؛ أثناء نداء Binder من التطبيق
+        // تكون هوية المتصل هي التطبيق (بلا MODIFY_AUDIO_ROUTING)، فنعمل بهوية الشل نفسه.
+        val tok = android.os.Binder.clearCallingIdentity()
+        try { return micOpenInner(passthrough) } finally { android.os.Binder.restoreCallingIdentity(tok) }
+    }
+
+    private fun micOpenInner(passthrough: Boolean): String {
         if (micOn) return ""
         micNote = ""
         return try {
