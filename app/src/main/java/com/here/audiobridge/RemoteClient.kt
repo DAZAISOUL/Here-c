@@ -46,7 +46,7 @@ object RemoteClient {
             .daemon(false)
             .processNameSuffix("remote")
             .debuggable(false)
-            .version(3)
+            .version(maxOf(3, BuildConfig.BUILD_NUMBER))
         bound = true
         try {
             Shizuku.bindUserService(args, conn)
