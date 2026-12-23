@@ -26,7 +26,8 @@ class B(torch.nn.Module):
         g = s.n.emb_g(ds).unsqueeze(-1)
         return s.n.dec(z, pitchf, g=g).reshape(-1)
 
-T = 100
+import os as _os
+T = int(_os.environ.get("GA_FRAMES", "100"))  # عدد إطارات المرحلة A الثابت
 a_args = (torch.rand(1, T, 768), torch.LongTensor([T]), torch.randint(5, 254, (1, T)), torch.LongTensor([0]))
 with torch.no_grad():
     za = A(net).eval()(*a_args); print("A out", za.shape)
